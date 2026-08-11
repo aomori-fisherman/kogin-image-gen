@@ -464,6 +464,48 @@ function runSmoke() {
     checks.s25_roundtrip_custom = TraceApp.getDoc().fabricId === 'custom' && hexEq(TraceApp.getDoc().fabricHex, CUSTOM_HEX);
     $('tco-close').click();
 
+    // ===== R10 用紙（A4）モード: 実寸を選ぶ→A4に入るマス数で方眼ができる／等倍でA4 1枚に刷る =====
+    var TP = window.TracePaper;
+    checks.s26_paper_module = !!TP;
+    checks.s26_paper_ui_exists = !!$('paper-orient') && !!$('paper-mm') && !!$('btn-paper-apply') && !!$('paper-badge');
+    TraceApp.reset(12, 4);
+    checks.s26_badge_unset = /未設定/.test(TraceApp.paperBadge());       // 用紙を決めるまでは従来どおり
+    TraceApp.setPaperInputs(5, 'portrait');
+    click('btn-paper-apply');
+    var f5 = TP.fitGrid(5, TraceApp.getDoc().grid.cellAspect, 'portrait');
+    var g5 = TraceApp.getDoc().grid;
+    checks.s26_grid_is_a4_fit = g5.w === f5.cols && g5.h === f5.rows;    // A4実寸計算どおりのマス数
+    checks.s26_paper_saved = !!TraceApp.getPaper() && TraceApp.getPaper().cellMM === 5 && TraceApp.getPaper().orientation === 'portrait';
+    checks.s26_grid_inputs_synced = $('grid-w').value === String(f5.cols) && $('grid-h').value === String(f5.rows);
+    checks.s26_badge_says_a4 = /A4たて/.test(TraceApp.paperBadge()) && /A4 1枚/.test(TraceApp.paperBadge());
+    // 3mm に変えると（同じA4に）もっと細かいマスが入る
+    TraceApp.setPaperInputs(3, 'portrait');
+    click('btn-paper-apply');
+    var f3 = TP.fitGrid(3, TraceApp.getDoc().grid.cellAspect, 'portrait');
+    checks.s26_grid_3mm = TraceApp.getDoc().grid.w === f3.cols && TraceApp.getDoc().grid.h === f3.rows && f3.cols > f5.cols;
+    // A4よこ
+    TraceApp.setPaperInputs(5, 'landscape');
+    click('btn-paper-apply');
+    var fl = TP.fitGrid(5, TraceApp.getDoc().grid.cellAspect, 'landscape');
+    checks.s26_landscape = TraceApp.getDoc().grid.w === fl.cols && TraceApp.getDoc().grid.h === fl.rows && fl.cols > fl.rows;
+    // 手でA4を超えるマス数にすると「はみ出す」と出る（作れてしまう経路の見える化）
+    $('grid-w-top').value = String(fl.cols + 4); $('grid-h-top').value = String(fl.rows);
+    click('btn-grid-apply');
+    checks.s26_overflow_warned = /はみ出/.test(TraceApp.paperBadge());
+    // 等倍印刷: チャートを開くと mm 指定の紙面1枚が出る（分割しない）
+    TraceApp.setPaperInputs(5, 'portrait');
+    click('btn-paper-apply');
+    md(2, 2); mm(4, 2); mu(4, 2);                          // 3目塗ってチャートを出せる状態に
+    click('btn-chart');
+    var ovP = $('trace-chart-overlay');
+    var pgs = ovP.querySelectorAll('.tco-page');
+    var psvg = pgs.length ? pgs[0].querySelector('svg') : null;
+    checks.s26_print_single_page = pgs.length === 1;
+    checks.s26_print_in_mm = !!psvg && psvg.getAttribute('width') === (f5.sheet.w + 'mm') && psvg.getAttribute('height') === (f5.sheet.h + 'mm');
+    checks.s26_print_cell_exact_mm = !!psvg && parseFloat(psvg.querySelector('rect.chart-cell').getAttribute('width')) === 5;
+    checks.s26_scale_default_real = $('tco-scale') && $('tco-scale').value === 'real';
+    $('tco-close').click();
+
     var ok = Object.keys(checks).every(function (k) { return checks[k]; });
     done({ ok: ok, checks: checks, alerts: window.__alerts, initErr: window.__initErr });
   } catch (e) {

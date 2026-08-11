@@ -40,6 +40,11 @@
   }
   function cloneGrid(g) { return { w: g.w, h: g.h, cellAspect: g.cellAspect }; }
   function cloneUnderlay(u) { return u ? JSON.parse(JSON.stringify(u)) : null; }
+  // R10: 用紙（A4）モード。{ cellMM: 5, orientation: 'portrait'|'landscape' } か null。
+  function clonePaper(p) {
+    if (!p || !p.cellMM) return null;
+    return { cellMM: p.cellMM, orientation: (p.orientation === 'landscape') ? 'landscape' : 'portrait' };
+  }
   // breaks = { "y": [x, ...] }（疎オーバーレイ）。x は「x-1 と x の間の切れ目」＝強制ラン開始の左端。
   function cloneBreaks(b) {
     var out = {};
@@ -51,6 +56,7 @@
       version: d.version,
       updatedAt: d.updatedAt,
       grid: cloneGrid(d.grid),
+      paper: clonePaper(d.paper),       // R10: 用紙（A4）モードの設定
       fabricId: d.fabricId,
       fabricHex: d.fabricHex || null,   // R9: fabricId==='custom' の時の自由な地布色
       cells: cloneCells(d.cells),
@@ -75,6 +81,9 @@
       version: 1,
       updatedAt: nowIso(),
       grid: { w: w, h: h, cellAspect: cellAspect },
+      // R10 用紙モード: { cellMM, orientation:'portrait'|'landscape' }。
+      // null＝用紙を決めずに作った図案（従来どおり／印刷は「用紙に合わせて縮小」）。
+      paper: null,
       fabricId: fabricId,
       fabricHex: null,               // R9: 'custom' 選択時のみ使う自由な地布色
       cells: emptyCells(w, h),
@@ -351,6 +360,7 @@
     if (obj.underlay === undefined) obj.underlay = null;
     if (!obj.fabricId) obj.fabricId = (CFG.FABRICS && CFG.FABRICS[0]) ? CFG.FABRICS[0].id : 'navy';
     if (obj.fabricHex === undefined) obj.fabricHex = null;   // R9・旧JSONは自由色なし＝後方互換
+    obj.paper = clonePaper(obj.paper);                       // R10・旧JSONは用紙モードなし＝null に正規化
     if (!obj.breaks || typeof obj.breaks !== 'object') obj.breaks = {};  // 後方互換: 無ければ空
     return obj;
   }
@@ -364,8 +374,10 @@
     var baseline = snap(cur);       // 直近コミット時点のスナップショット
     var depth = CFG.undoDepth || 50;
 
-    function snap(d) { return { grid: cloneGrid(d.grid), cells: cloneCells(d.cells), breaks: cloneBreaks(d.breaks) }; }
-    function apply(s) { cur.grid = cloneGrid(s.grid); cur.cells = cloneCells(s.cells); cur.breaks = cloneBreaks(s.breaks); }
+    // R10: paper（用紙モード）も一緒に記録する。用紙変更はグリッド寸法変更を伴うので、
+    //      undo でグリッドだけ戻って用紙設定が残ると「A4に入らない」表示になってしまう。
+    function snap(d) { return { grid: cloneGrid(d.grid), paper: clonePaper(d.paper), cells: cloneCells(d.cells), breaks: cloneBreaks(d.breaks) }; }
+    function apply(s) { cur.grid = cloneGrid(s.grid); cur.paper = clonePaper(s.paper); cur.cells = cloneCells(s.cells); cur.breaks = cloneBreaks(s.breaks); }
 
     return {
       commit: function (/* label */) {
@@ -432,6 +444,7 @@
     cloneDoc: cloneDoc,
     cloneCells: cloneCells,
     cloneBreaks: cloneBreaks,
+    clonePaper: clonePaper,
     emptyCells: emptyCells
   };
 

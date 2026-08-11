@@ -8,7 +8,7 @@
 
   var CFG = window.TRACE_CONFIG, S = window.TraceState, V = window.TraceValidate,
       R = window.TraceRender, C = window.TraceChart, IL = window.KoginImageLoader, SAMPLE = window.KoginSample,
-      LIB = window.TraceLibrary;
+      LIB = window.TraceLibrary, P = window.TracePaper;
   function $(id) { return document.getElementById(id); }
 
   var AUTOSAVE_KEY = 'kogin-trace-autosave-v1';
@@ -560,6 +560,62 @@
     selection = null; marquee = null; rectSel = null;
     store.commit('resize'); renderFull(); syncGridControls(); scheduleAutosave();
   }
+  // ---- 用紙（A4）モード・R10 ----
+  // 先に「紙の向き」と「1マスの実寸(mm)」を決め、A4に入るマス数で方眼を作る。
+  // 印刷（チャート出力…）はその実寸のまま等倍でA4 1枚に出る（分割・貼り合わせはしない）。
+  function paperMMInput() {
+    var sel = $('paper-mm');
+    if (!sel) return 5;
+    if (sel.value === 'custom') return parseFloat($('paper-mm-custom') ? $('paper-mm-custom').value : 5) || 5;
+    return parseFloat(sel.value) || 5;
+  }
+  function paperOrientInput() { return ($('paper-orient') && $('paper-orient').value === 'landscape') ? 'landscape' : 'portrait'; }
+
+  function applyPaper() {
+    if (!P) { setStatus('用紙モードを読み込めませんでした（trace-paper.js）'); return; }
+    var f = P.fitGrid(paperMMInput(), cur().grid.cellAspect, paperOrientInput());
+    var res = S.resizeGrid(cur(), f.cols, f.rows);
+    if (res.dropped > 0 && !window.confirm(res.dropped + '個の刺し目が範囲外になり消えます。続けますか？')) { syncPaperControls(); return; }
+    cur().grid = res.doc.grid; cur().cells = res.doc.cells; cur().breaks = res.doc.breaks;
+    cur().paper = { cellMM: f.cellMM, orientation: f.orientation };
+    selection = null; marquee = null; rectSel = null;
+    store.commit('paper'); renderFull(); syncGridControls(); scheduleAutosave();
+    setStatus(P.fitSummary(f) + ' で方眼を作りました。この実寸のままA4 1枚に印刷できます');
+  }
+
+  // 用紙の選択UIを doc.paper に合わせ、いまのマス数がA4に収まるかを常時表示する（はみ出しが見える）
+  function syncPaperControls() {
+    if (!P) return;
+    var p = cur().paper, g = cur().grid;
+    if (p && $('paper-orient') && $('paper-mm')) {
+      $('paper-orient').value = p.orientation;
+      var fixed = ['3', '4', '5', '6', '8'];
+      var mmStr = String(p.cellMM);
+      if (fixed.indexOf(mmStr) >= 0) {
+        $('paper-mm').value = mmStr;
+        if ($('paper-mm-custom-wrap')) $('paper-mm-custom-wrap').classList.add('hidden');
+      } else {
+        $('paper-mm').value = 'custom';
+        if ($('paper-mm-custom')) $('paper-mm-custom').value = p.cellMM;
+        if ($('paper-mm-custom-wrap')) $('paper-mm-custom-wrap').classList.remove('hidden');
+      }
+    }
+    var el = $('paper-badge');
+    if (!el) return;
+    if (!p) {
+      el.textContent = '用紙は未設定（印刷は用紙に合わせて縮小）';
+      el.className = 'paper-badge';
+      return;
+    }
+    var chk = P.fitsOnPage(g.w, g.h, p.cellMM, g.cellAspect, p.orientation);
+    var asp = g.cellAspect || 1;
+    el.textContent = chk.ok
+      ? ('A4' + (p.orientation === 'landscape' ? 'よこ' : 'たて') + '・マス' + p.cellMM + 'mm ／ ' +
+         g.w + '×' + g.h + '目（実寸 ' + Math.round(g.w * p.cellMM) + '×' + Math.round(g.h * p.cellMM * asp) + 'mm）＝A4 1枚')
+      : ('⚠ A4からはみ出します（マス' + p.cellMM + 'mmなら最大 ' + chk.maxCols + '×' + chk.maxRows + '目）');
+    el.className = 'paper-badge ' + (chk.ok ? 'ok' : 'warn');
+  }
+
   function syncGridControls() {
     var g = cur().grid;
     if ($('grid-w')) $('grid-w').value = g.w;
@@ -571,6 +627,7 @@
     if ($('zoom-val')) $('zoom-val').textContent = zoom;
     if ($('gridop-val')) $('gridop-val').textContent = Math.round(gridOpacity * 100) + '%';
     syncFabricControls();
+    syncPaperControls();       // R10: 用紙（A4）の収まり表示も常に同期
   }
 
   // ---- 下絵 ----
@@ -917,6 +974,13 @@
     on('chk-5', 'change', function () { show5 = this.checked; renderFull(); });
     on('chk-center', 'change', function () { showCenter = this.checked; renderFull(); });
     on('chk-underlay', 'change', function () { setUnderlayVisible(this.checked); });   // #14 下絵の表示ON/OFF
+    // R10 用紙（A4）モード
+    on('btn-paper-apply', 'click', applyPaper);
+    on('paper-mm', 'change', function () {
+      var w = $('paper-mm-custom-wrap');
+      if (w) { if (this.value === 'custom') w.classList.remove('hidden'); else w.classList.add('hidden'); }
+    });
+
     // #16 マス目数の数値設定（上部リボン・右パネルの grid-w/grid-h と併存・双方向同期）
     on('btn-grid-apply', 'click', function () { applyResize(clampInput('grid-w-top', 3, 200), clampInput('grid-h-top', 3, 200)); });
     on('grid-w-top', 'change', function () { applyResize(clampInput('grid-w-top', 3, 200), cur().grid.h); });
@@ -1058,6 +1122,18 @@
       hasBreak: function (y, x) { return S.hasBreakAt(cur().breaks, y, x); },
       violations: function () { return lastVr ? lastVr.floatViolations.length : 0; },
       clearAll: clearAll,
+      // R10 用紙（A4）モード テスト用
+      applyPaper: applyPaper,
+      getPaper: function () { return cur().paper; },
+      setPaperInputs: function (mm, orientation) {
+        if ($('paper-orient')) $('paper-orient').value = (orientation === 'landscape') ? 'landscape' : 'portrait';
+        if ($('paper-mm')) {
+          var fixed = ['3', '4', '5', '6', '8'];
+          if (fixed.indexOf(String(mm)) >= 0) { $('paper-mm').value = String(mm); }
+          else { $('paper-mm').value = 'custom'; if ($('paper-mm-custom')) $('paper-mm-custom').value = mm; }
+        }
+      },
+      paperBadge: function () { return $('paper-badge') ? $('paper-badge').textContent : ''; },
       setActiveColorForce: setActiveColor,
       rectSel: function () { return rectSel; },
       isDisabledLook: function (id) { var el = $(id); return !!(el && el.classList.contains('is-disabled')); },

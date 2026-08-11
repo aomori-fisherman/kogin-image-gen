@@ -122,9 +122,13 @@ C:\dev\kogin-image-gen\editor.html をブラウザでダブルクリック。
 - 検証パネル: 総目数/渡り本数/使用色/最長渡り/`float>7`箇所（赤・**チャート不可**）/偶数ラン箇所（黄・警告のみ）。**切れ目で分割したランは分割後の長さで判定**（8目→切れ目→4+4で違反解消）。
 - チャート出力: 記号グリッド＋凡例＋注記を1枚のSVGで生成→印刷（A4縦）/PNG保存。**紙チャートは従来のセル記号のまま**（切れ目は画面表示とfloat検証のみ・要確認事項として保留）。
   - **カラー印刷（#21・R7／#23 R8で仕様確定）**: **既定＝カラー（マスを糸色でベタ塗り・記号は描かない）**。色そのものが糸の識別子＝記号は色を邪魔するノイズなので出さない（R8・伎海FB）。白黒は**オプトアウト**＝オーバーレイの「白黒（記号だけ）で印刷する」にチェックした時だけ従来の記号チャート（色が出せない機械では記号が唯一の識別手段のため残す）。PNG保存も同じ設定。`@media print` に `print-color-adjust: exact` と白背景を明示。
-  - **キャッシュバスター（R8）**: `editor.html` の css/js 参照に `?v=rN`（現在 `r9`）。GitHub Pages がJS/CSSをキャッシュするため、更新したのに古い画面が出る事故（2026-08-06）を防ぐ。**改修のたびに `v` を上げる**。
+  - **キャッシュバスター（R8）**: `editor.html` の css/js 参照に `?v=rN`（現在 `r10`）。GitHub Pages がJS/CSSをキャッシュするため、更新したのに古い画面が出る事故（2026-08-06）を防ぐ。**改修のたびに `v` を上げる**。
   - **地布の色（#25・R9）**: プリセット8色（紺/藍/黒/こげ茶/灰/薄グレー/生成/白・仮）＋**自由な色**（`input type=color` → `fabricId='custom'` ＋ `doc.fabricHex`）。解決は `TraceState.fabricHexOf(doc,cfg)` の**1関数に集約**し、画面・チャート（印刷/PNG）・保存サムネが同じ値を使う。チャートは**方眼の地を地布色で塗る**（余白・凡例は白）。地布の輝度で**方眼線を自動反転**（`svg.chart-dark`/`chart-light`＝`@media print` も分岐）。白黒モードは白地固定＋凡例に地布を申し送り。
   - **方眼3階層（#22・R7）**: 毎目＝薄い細線／5目＝中太／**10目・外枠＝太線**（`cg-thin`/`cg-5`/`cg-10`）。属性値＝画面プレビュー・PNG用、`@media print` のCSSで紙用に微調整（CSSはSVGのpresentation attributeを上書きできる）。
+- **用紙（A4）モード＝作成画面がそのままA4（R10・伎海裁定 2026-08-11）**: 「あとから拡大して分割印刷（ポスター貼り合わせ）」は**やらない**。先に**紙の向き（A4たて/よこ）**と**1マスの実寸(mm)**を決め、`TracePaper.fitGrid()` が**A4に入るマス数**を計算して方眼を作る（例: A4たて5mm→36×49目／3mm→60×83目／A4よこ5mm→53×32目）＝**はみ出す図案がそもそも作れない**。
+  - UI: 上部リボン「用紙（A4）」＝向き・マス目(3/4/5/6/8mm・カスタム)・「この紙で作る」＋**収まり表示バッジ**（あとで手でマス数を増やしてA4を超えたら赤で「A4からはみ出します（最大○×○目）」）。設定は `doc.paper = {cellMM, orientation}` として**保存・読込・undoに載る**（旧JSONは `paper:null` に正規化＝後方互換）。
+  - 印刷: チャートのオーバーレイに「印刷の大きさ」＝**等倍（実寸そのまま・A4 1枚／既定）** / 用紙に合わせて縮小（従来）。等倍は `TracePaper.buildSheetSVG()` が**mm単位のSVG**（`width="188mm" viewBox="0 0 188 275"`＝1ユーザー単位=1mm）を1枚だけ出す＝ブラウザの縮尺任せにしない。A4よこは `@page { size: A4 landscape }` を実行時に注入。**用紙が未設定 or A4に入らない図案では等倍を選ばせず**従来の縮小1枚に落として理由を表示する（分割はしない）。
+  - 紙面の内訳（mm）: A4 − `@page` 余白10mm×2 − 安全代2mm ＝ 紙面（縦188×275）。そこからヘッダ8・座標帯（左6/上4）・凡例ストリップ14 を引いた残りが方眼領域（縦182×249）。**この定数は `@media print` の `@page { margin: 10mm }` と対で保つこと**（片方だけ変えると実寸がずれる）。
 - 全消去: 左パネルの「全消去（クリア）」＝確認ダイアログ後に cells と切れ目を全消去（undoで戻せる）。
 - 下絵フィット: 右パネル下絵の「横N目/縦N目に合わせる」＝下絵を指定マス目幅にスケール（縦横比維持）。
 - 保存: **①JSONファイル**（手動ダウンロード＝バックアップ・端末間の持ち出し）／**②ブラウザ内保存**（#19・「名前を付けて保存」→「保存済みを開く…」の一覧から開く／上書き／削除。この端末のこのブラウザのみ）／**③自動保存**（localStorage・各操作後800msデバウンス＝起動時に「続きを開きますか？」）。`doc.breaks` も保存/復元（旧JSONは切れ目なしとして後方互換）。
@@ -152,6 +156,7 @@ C:\dev\kogin-image-gen\editor.html をブラウザでダブルクリック。
 ```
 node test/trace-state-test.cjs      # 101 passed（T0.5でbreak層+27／T0.5.1で lineCells +9）
 node test/trace-validate-test.cjs   # 27 passed（T0.5でbreak分割+12）
+node test/trace-paper-test.cjs      # 78 passed（R10・用紙=A4モード。A4実寸→マス数をテスト側で独立計算して突合＋doc.paper の保存/undo）
 node test/trace-library-test.cjs    # 45 passed（R5・#19 ブラウザ内保存の純ロジック。fake storageで容量超過/巻き戻し/索引破損まで）
 ```
 
@@ -167,13 +172,16 @@ node test/gen-editor-smoke.cjs      # → test/trace-editor-smoke.html を生成
 # 出力DOMの <div id="trace-harness-result"> の RESULT:{...} で "ok":true を確認
 #   trace-harness.html        機能ハーネス（ペン/斜線/矩形/チャート/roundtrip＋break E2E）
 #   trace-ui-path-probe.html  範囲操作の導線（T0.5=disabled表示＋ガイド提示・alertゼロ／20チェック）
-#   trace-editor-smoke.html   実editor.html DOMを生成して駆動（レイアウト/切れ目/消し/全消し＋操作コア＋下絵ズーム一体化/表示トグル/D&D/マス目UI＋全画面(#17)/下絵スライダー(#18a)/下絵矢印(#18b)＋ブラウザ内保存(#19)＋ツール切替select(#20)・140チェック）
+#   trace-editor-smoke.html   実editor.html DOMを生成して駆動（レイアウト/切れ目/消し/全消し＋操作コア＋下絵ズーム一体化/表示トグル/D&D/マス目UI＋全画面(#17)/下絵スライダー(#18a)/下絵矢印(#18b)＋ブラウザ内保存(#19)＋ツール切替select(#20)＋用紙=A4モード(R10)・174チェック）
 #   trace-focus-css-probe.html 全画面モードのCSS実効を getComputedStyle で検証（本物の editor.css を読込・display:none/1カラム化＋#20 selectの表示/実効スタイル・22チェック）
 #   trace-library-css-probe.html 保存メニュー（モーダル）のCSS実効を検証（display flex/none・チャートより前面・サムネ64px角・16チェック）
 #   trace-print-probe.html    印刷（R7/R8）の実出力プローブ。--dump-dom で自己検証（既定カラー9/白黒9チェック）、
 #                             --print-to-pdf で実PDFを出して目視。?mono=1 で白黒（実チェックボックス操作）・
 #                             ?w=80&h=100 で名刺入れ相当・?economy=1 で色最適化(economy)強制時にfillが落ちないか診断
 #                             ?fabric=kinari / ?fabric=%23RRGGBB で地布色を切替（R9）
+#   trace-paper-probe.html    等倍A4印刷（R10）の実出力プローブ。?mm=3|4|5|6|8 ?orient=landscape ?mono=1 ?over=1。
+#                             --dump-dom で「紙は1枚・SVGがmm指定・1マス=指定mmちょうど・A4に収まる」を自己検証、
+#                             --print-to-pdf で実PDF（ページ数1・MediaBox=A4・矩形の実寸=指定mm を機械確認できる）
 #   例) chrome --headless=new --no-pdf-header-footer --print-to-pdf=out.pdf ^
 #        --virtual-time-budget=6000 "file:///C:/dev/kogin-image-gen/test/trace-print-probe.html"
 ```
@@ -200,6 +208,7 @@ js/trace-library.js        #19 ブラウザ内保存の純ロジック（localSt
 js/trace-validate.js       多色ラン抽出（breaks分割）・float/偶数ラン検出・集計（Node両用）
 js/trace-render.js         cells → SVGレイヤ文字列（breaks分割描画＋切れ目マーカー＋hoverCell＋下絵 uf一律スケール/表示ゲート）
 js/trace-chart.js          チャートSVG生成・印刷・PNG書き出し（R7でカラー印刷 opts.color＋方眼3階層 cg-thin/cg-5/cg-10）
+js/trace-paper.js          用紙=A4モード（R10）。A4実寸→マス数の計算（fitGrid）＋等倍1:1のA4紙面SVG（mm単位）
 js/trace-app.js            配線層（ツール7種・連続塗り/消し・ズーム/パン/スポイト/ショートカット・切れ目/フィット/導線ガード・下絵ズーム一体化(uf)/表示トグル(H)/キャンバスD&D/マス目UI・全画面(F)/下絵スライダー/下絵矢印(#17/#18)・保存）
 test/trace-state-test.cjs      純関数テスト（101・lineCells 補間含む）
 test/trace-validate-test.cjs   純関数テスト（27）

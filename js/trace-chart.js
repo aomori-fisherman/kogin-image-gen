@@ -26,6 +26,13 @@
   };
   var TIER_ORDER = [1, 5, 10];   // 薄→濃の順に描いて太線を上に重ねる
 
+  // 方眼3階層の「色」の正本。等倍A4印刷（trace-paper.js）はここを実行時に読む＝色が2箇所に散らない。
+  // （線の太さは px前提のここと mm前提の paper 側で別物なので共有しない）
+  var TIER_COLORS = {
+    light: { 1: GRID_TIERS_LIGHT[1].stroke, 5: GRID_TIERS_LIGHT[5].stroke, 10: GRID_TIERS_LIGHT[10].stroke },
+    dark:  { 1: GRID_TIERS_DARK[1].stroke,  5: GRID_TIERS_DARK[5].stroke,  10: GRID_TIERS_DARK[10].stroke }
+  };
+
   function esc(s) {
     return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
   }
@@ -210,10 +217,36 @@
     };
   }
 
+  // 等倍印刷（trace-paper.js）に渡す描画コンテキスト。縮小1枚刷りと同じ色・記号・地布の解決を通す。
+  function paperContext(doc, vr, cfg, colorMode) {
+    var ST = (typeof window !== 'undefined' && window.TraceState) ? window.TraceState : null;
+    var used = assignSymbols(doc, vr, cfg);
+    var symById = {}, hexById = {};
+    for (var u = 0; u < used.length; u++) { symById[used[u].colorId] = used[u].symbol; hexById[used[u].colorId] = used[u].hex; }
+    var fabHex = ST ? ST.fabricHexOf(doc, cfg) : '#ffffff';
+    return {
+      colorMode: colorMode, used: used, symById: symById, hexById: hexById,
+      fabricHex: fabHex, fabricName: ST ? ST.fabricNameOf(doc, cfg) : '',
+      darkFabric: colorMode && (ST ? ST.hexLuminance(fabHex) < 0.5 : false),
+      evenRuns: (vr.evenRuns || []).length,
+      dateStr: new Date().toLocaleDateString('ja-JP')
+    };
+  }
+
   // 画面にオーバーレイして印刷
   // 印刷用の紙面はこのオーバーレイをそのまま刷る（@media print で他を隠す）＝画面プレビュー＝紙面。
   function open(doc, vr, cfg, opts) {
-    var state = { color: !(opts && opts.color === false) };
+    // scale: 'real' … 用紙モード（doc.paper）の実寸そのままでA4 1枚（R10・既定）
+    //        'fit'  … 従来どおり図案全体を用紙に合わせて縮小（用紙モードが無い図案・はみ出し時の逃げ道）
+    var TP = (typeof window !== 'undefined') ? window.TracePaper : null;
+    var paper = doc.paper || null;
+    var canReal = !!(TP && paper && paper.cellMM &&
+      TP.fitsOnPage(doc.grid.w, doc.grid.h, paper.cellMM, doc.grid.cellAspect, paper.orientation).ok);
+    var state = {
+      color: !(opts && opts.color === false),
+      scale: (opts && opts.scale) || (canReal ? 'real' : 'fit')
+    };
+    if (state.scale === 'real' && !TP) state.scale = 'fit';
     var built = buildChartSVG(doc, vr, cfg, state);
     var ov = document.getElementById('trace-chart-overlay');
     if (!ov) {
@@ -229,23 +262,68 @@
           '<input type="checkbox" id="tco-mono"' + (state.color ? '' : ' checked') + '> 白黒（記号だけ）で印刷する' +
         '</label>' +
         '<button id="tco-print" class="btn-primary">印刷</button>' +
-        '<button id="tco-png" class="btn-small">PNG保存</button>' +
+        '<button id="tco-png" class="btn-small" title="いまの図案を1枚の画像にして保存します（分割印刷ではありません）">PNG保存</button>' +
         '<button id="tco-close" class="btn-small">閉じる</button>' +
       '</div>' +
-      '<div class="tco-sheet">' + built.svgString + '</div>' +
+      // ── 等倍印刷（R10・伎海裁定 2026-08-11「作成画面をA4にして、そのままA4 1枚に刷る」）──
+      '<div class="tco-bar tco-bar2">' +
+        '<label class="tco-size-lbl" for="tco-scale">印刷の大きさ</label>' +
+        '<select id="tco-scale" title="等倍＝作成画面のマス目の実寸(mm)そのままでA4 1枚に刷ります。分割はしません。">' +
+          '<option value="real"' + (state.scale === 'real' ? ' selected' : '') + (canReal ? '' : ' disabled') +
+            '>等倍（実寸そのまま・A4 1枚）</option>' +
+          '<option value="fit"' + (state.scale === 'fit' ? ' selected' : '') + '>用紙に合わせて縮小（1枚）</option>' +
+        '</select>' +
+        '<span class="tco-plan" id="tco-plan">—</span>' +
+      '</div>' +
+      '<div class="tco-body"><div class="tco-sheet">' + built.svgString + '</div></div>' +
       '<p class="tco-tip">色が出ない時は、プリンタ側の設定が「白黒／グレースケール」になっていないか確認してください（印刷画面で「カラー」を選ぶ）。<br>' +
-      '布の色（方眼の地）もそのまま刷ります。濃い布はインクを多く使うので、節約したい時は「白黒（記号だけ）で印刷する」を使ってください。</p>';
+      '布の色（方眼の地）もそのまま刷ります。濃い布はインクを多く使うので、節約したい時は「白黒（記号だけ）で印刷する」を使ってください。<br>' +
+      '<b>等倍</b>で刷る時は、印刷画面を<b>用紙A4・拡大縮小100%（既定）・余白 既定</b>のままにしてください（変えるとマス目の実寸がずれます）。</p>';
     ov.style.display = 'block';
-    document.getElementById('tco-close').onclick = function () { ov.style.display = 'none'; };
+
+    var body = ov.querySelector('.tco-body');
+    var planEl = document.getElementById('tco-plan');
+
+    // 等倍A4横のときだけ @page を landscape に差し替える（既定の @page は css/editor.css の A4 portrait）
+    function setPageRule(orientation) {
+      var id = 'tco-page-rule';
+      var el = document.getElementById(id);
+      if (orientation !== 'landscape') { if (el && el.parentNode) el.parentNode.removeChild(el); return; }
+      if (!el) { el = document.createElement('style'); el.id = id; document.head.appendChild(el); }
+      el.textContent = '@media print { @page { size: A4 landscape; margin: 10mm; } }';
+    }
+
+    function render() {
+      var TPx = window.TracePaper;
+      if (state.scale === 'real' && TPx && paper && paper.cellMM) {
+        var sheet = TPx.buildSheetSVG(doc, paper, paperContext(doc, vr, cfg, state.color));
+        body.innerHTML = '<div class="tco-page">' + sheet.svgString + '</div>';
+        setPageRule(sheet.orientation);
+        planEl.textContent = 'A4' + (sheet.orientation === 'landscape' ? 'よこ' : 'たて') + ' 1枚・等倍（マス ' + paper.cellMM + 'mm）' +
+          (sheet.overflow ? '　⚠ 図案がA4に入りきりません（' + sheet.fit.cols + '×' + sheet.fit.rows + '目まで）' : '');
+        planEl.className = 'tco-plan' + (sheet.overflow ? ' warn' : '');
+        state.lastSheet = sheet;
+      } else {
+        body.innerHTML = '<div class="tco-sheet">' + buildChartSVG(doc, vr, cfg, state).svgString + '</div>';
+        setPageRule('portrait');
+        planEl.textContent = 'A4 1枚（図案全体を用紙に合わせて縮小）' +
+          (canReal ? '' : (paper && paper.cellMM ? '　※ いまのマス数はA4に入らないため等倍は選べません' : '　※「用紙（A4）」でマス目の実寸を決めると等倍で刷れます'));
+        planEl.className = 'tco-plan';
+        state.lastSheet = null;
+      }
+    }
+
+    document.getElementById('tco-scale').onchange = function () { state.scale = this.value; render(); };
+    document.getElementById('tco-close').onclick = function () { ov.style.display = 'none'; setPageRule('portrait'); };
     document.getElementById('tco-print').onclick = function () { window.print(); };
     document.getElementById('tco-png').onclick = function () { exportPNG(doc, vr, cfg, state); };
     document.getElementById('tco-mono').onchange = function () {
       state.color = !this.checked;
-      var sheet = ov.querySelector('.tco-sheet');
-      if (sheet) sheet.innerHTML = buildChartSVG(doc, vr, cfg, state).svgString;
+      render();
       var m = ov.querySelector('.tco-mode');
       if (m) m.textContent = state.color ? '糸の色そのままカラーで印刷します' : '記号だけの白黒で印刷します';
     };
+    render();       // 既定（用紙モードなら等倍・無ければ従来の縮小）で紙面を出す
     return built;
   }
 

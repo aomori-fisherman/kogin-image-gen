@@ -1,0 +1,155 @@
+<!DOCTYPE html>
+<meta charset="UTF-8">
+<title>trace paper (A4 1:1) probe</title>
+<!-- R10 用紙（A4）モードの実出力プローブ。実 css/editor.css ＋実 js を読み、
+     「マス目の実寸(mm)で作った方眼が、等倍でA4 1枚に収まって刷れるか」をDOMと実PDFで確認する。
+     使い方:
+       chrome --headless=new --dump-dom      ...?mm=5              → <div id="trace-harness-result"> の RESULT:{...}
+       chrome --headless=new --print-to-pdf=out.pdf --no-pdf-header-footer ...?mm=5
+     クエリ: ?mm=3|4|5|6|8（既定5） ?orient=landscape（既定portrait） ?mono=1（白黒） ?over=1（A4超過の保険動作） -->
+<link rel="stylesheet" href="../css/editor.css">
+<style>@media print { #trace-harness-result { display: none !important; } }</style>
+<body>
+<div id="trace-harness-result">PENDING</div>
+<script>window.__initErr = null; window.addEventListener('error', function (ev) { if (!window.__initErr) window.__initErr = (ev.message || '') + ' @ ' + (ev.filename || '') + ':' + (ev.lineno || ''); });</script>
+<script src="../js/trace-config.js"></script>
+<script src="../js/trace-state.js"></script>
+<script src="../js/trace-validate.js"></script>
+<script src="../js/trace-render.js"></script>
+<script src="../js/trace-chart.js"></script>
+<script src="../js/trace-paper.js"></script>
+<script>
+(function () {
+  var CFG = window.TRACE_CONFIG, S = window.TraceState, V = window.TraceValidate,
+      C = window.TraceChart, P = window.TracePaper;
+  var checks = {}, detail = {};
+
+  function qs(name, dflt) {
+    var m = new RegExp('[?&]' + name + '=([^&]+)').exec(location.search);
+    return m ? decodeURIComponent(m[1]) : dflt;
+  }
+  var MM = parseFloat(qs('mm', '5'));
+  var ORI = qs('orient', 'portrait') === 'landscape' ? 'landscape' : 'portrait';
+  var MONO = location.search.indexOf('mono=1') >= 0;
+  var OVER = location.search.indexOf('over=1') >= 0;
+
+  // ── 用紙モードでドキュメントを作る（エディタの「この紙で作る」と同じ経路＝TracePaper.fitGrid）──
+  var fit = P.fitGrid(MM, CFG.cellAspect, ORI);
+  var doc = S.newDoc(fit.cols + (OVER ? 5 : 0), fit.rows, CFG.cellAspect);
+  doc.paper = { cellMM: fit.cellMM, orientation: fit.orientation };
+
+  // 多色の柄（全ラン ≤7目＝float違反なし＝チャート出力可の状態）
+  var ids = ['w01', 'r01', 'y01', 'g01', 'b01', 'n01'];
+  for (var y = 0; y < doc.grid.h; y++) {
+    for (var k = 0; k < 6; k++) {
+      var len = 1 + ((y + k) % 4) * 2;                 // 1,3,5,7 目
+      var x1 = 1 + k * 7 + (y % 3);
+      var x2 = Math.min(doc.grid.w - 2, x1 + len - 1);
+      if (x2 > x1) S.paintRun(doc.cells, y, x1, x2, ids[k]);
+    }
+  }
+  var vr = V.analyze(doc.cells, { floatMax: CFG.floatMax, breaks: doc.breaks });
+
+  // ── 実アプリと同じ呼び出し（チャート出力…）。doc.paper があるので既定で「等倍」になる ──
+  var built = C.open(doc, vr, CFG);
+  if (MONO) {
+    var cb = document.getElementById('tco-mono');
+    if (cb) { cb.checked = true; cb.dispatchEvent(new Event('change')); }
+  }
+
+  var pages = document.querySelectorAll('.tco-page');
+  var svg = pages.length ? pages[0].querySelector('svg') : null;
+  var scaleSel = document.getElementById('tco-scale');
+  var cells = svg ? svg.querySelectorAll('rect.chart-cell') : [];
+  var syms = svg ? svg.querySelectorAll('text.chart-symbol') : [];
+  var lines = svg ? svg.querySelectorAll('line.cg-thin, line.cg-5, line.cg-10') : [];
+  var fabRect = svg ? svg.querySelector('rect.chart-fabric') : null;
+
+  detail.mm = MM; detail.orientation = ORI; detail.mono = MONO; detail.over = OVER;
+  detail.fitCols = fit.cols; detail.fitRows = fit.rows;
+  detail.gridW = doc.grid.w; detail.gridH = doc.grid.h;
+  detail.gridMM = fit.gridMM;
+  detail.sheetMM = fit.sheet;
+  detail.pageCount = pages.length;
+  detail.sheetFallbackCount = document.querySelectorAll('.tco-sheet').length;
+  detail.svgWidthAttr = svg ? svg.getAttribute('width') : null;
+  detail.svgHeightAttr = svg ? svg.getAttribute('height') : null;
+  detail.svgViewBox = svg ? svg.getAttribute('viewBox') : null;
+  detail.cellRectW = cells.length ? parseFloat(cells[0].getAttribute('width')) : null;
+  detail.cellRectH = cells.length ? parseFloat(cells[0].getAttribute('height')) : null;
+  detail.colorCells = cells.length; detail.symbols = syms.length; detail.gridLines = lines.length;
+  detail.cellCount = vr.cellCount; detail.floatViolations = vr.floatViolations.length;
+  detail.scaleSelValue = scaleSel ? scaleSel.value : null;
+  detail.planText = document.getElementById('tco-plan') ? document.getElementById('tco-plan').textContent : null;
+  detail.fabricRectFill = fabRect ? fabRect.getAttribute('fill') : null;
+  detail.initErr = window.__initErr;
+
+  // 画面上で mm がどれだけの px に解決されたか（1mm ≒ 96/25.4 = 3.7795px）＝実寸指定が生きている証拠
+  if (svg) {
+    var r = svg.getBoundingClientRect();
+    detail.renderedPx = { w: Math.round(r.width * 10) / 10, h: Math.round(r.height * 10) / 10 };
+    detail.expectPx = { w: Math.round(fit.sheet.w * 96 / 25.4 * 10) / 10, h: Math.round(fit.sheet.h * 96 / 25.4 * 10) / 10 };
+  }
+
+  checks.noInitErr = !window.__initErr;
+  checks.noFloatViolation = vr.floatViolations.length === 0;
+  checks.paperModuleLoaded = !!P;
+  var paper = P.paperSize(ORI);
+  // ★ A4に収まる: 紙面＋余白がA4実寸を超えない／方眼が方眼領域に収まる
+  checks.sheetInsideA4 = fit.sheet.w + P.PAGE_MARGIN * 2 <= paper.w && fit.sheet.h + P.PAGE_MARGIN * 2 <= paper.h;
+  checks.gridInsideArea = fit.gridMM.w <= fit.area.w && fit.gridMM.h <= fit.area.h;
+
+  if (!OVER) {
+    // ★ 分割しない＝紙は常に1枚
+    checks.singlePage = pages.length === 1;
+    checks.noLegacySheetWhileReal = detail.sheetFallbackCount === 0;
+    checks.defaultIsReal = detail.scaleSelValue === 'real';
+    checks.planSaysReal = /等倍/.test(detail.planText || '');
+    // ★ 実寸: SVG は mm 指定・1マスの幅は指定した mm ちょうど
+    checks.svgInMM = detail.svgWidthAttr === (fit.sheet.w + 'mm') && detail.svgHeightAttr === (fit.sheet.h + 'mm');
+    checks.viewBoxIsMM = detail.svgViewBox === ('0 0 ' + fit.sheet.w + ' ' + fit.sheet.h);
+    checks.cellIsExactMM = MONO ? true : Math.abs(detail.cellRectW - MM) < 1e-6;
+    checks.cellHeightAspect = MONO ? true : Math.abs(detail.cellRectH - MM * CFG.cellAspect) < 1e-6;
+    // 画面での実解決px（mm指定が効いていれば 96dpi 換算と一致。誤差1px許容）
+    checks.mmResolvesToPx = !detail.renderedPx || Math.abs(detail.renderedPx.w - detail.expectPx.w) <= 1;
+    // 方眼線は（列+1）＋（行+1）本
+    checks.gridLineCount = lines.length === (doc.grid.w + 1) + (doc.grid.h + 1);
+    if (MONO) {
+      checks.monoHasNoColorCells = cells.length === 0;
+      checks.monoShowsSymbols = syms.length > 0;
+      checks.monoWhiteGround = detail.fabricRectFill === '#ffffff';
+    } else {
+      checks.colorCellsExist = cells.length > 0;
+      checks.noSymbolsInColorMode = syms.length === 0;
+      checks.fabricPrinted = (detail.fabricRectFill || '').toUpperCase() === String(S.fabricHexOf(doc, CFG)).toUpperCase();
+    }
+  } else {
+    // A4に入らないマス数に手で広げた時の保険: 等倍は選ばせず、従来の「用紙に合わせて縮小」に落として理由を出す。
+    // （分割・貼り合わせはしない＝伎海裁定）
+    checks.overflowFallsBackToFit = detail.scaleSelValue === 'fit';
+    checks.overflowNoTiling = pages.length === 0 && detail.sheetFallbackCount === 1;
+    checks.overflowExplained = /入らない/.test(detail.planText || '');
+    checks.overflowRealOptionDisabled = !!(scaleSel && scaleSel.querySelector('option[value="real"]').disabled);
+  }
+
+  // 「用紙に合わせて縮小」へ切り替えると従来の1枚チャートに戻る（既存機能を壊していない）
+  if (scaleSel && !OVER) {
+    scaleSel.value = 'fit';
+    scaleSel.dispatchEvent(new Event('change'));
+    detail.afterFitSheets = document.querySelectorAll('.tco-sheet').length;
+    detail.afterFitPages = document.querySelectorAll('.tco-page').length;
+    checks.fitFallbackWorks = detail.afterFitSheets === 1 && detail.afterFitPages === 0;
+    scaleSel.value = 'real';
+    scaleSel.dispatchEvent(new Event('change'));
+    detail.backToRealPages = document.querySelectorAll('.tco-page').length;
+    checks.backToRealWorks = detail.backToRealPages === 1;
+  }
+
+  detail.builtColorMode = built.colorMode;   // C.open の戻り（既存プローブ互換）
+
+  var ok = true; for (var kk in checks) if (!checks[kk]) ok = false;
+  document.getElementById('trace-harness-result').textContent =
+    'RESULT:' + JSON.stringify({ ok: ok, checks: checks, detail: detail });
+})();
+</script>
+</body>

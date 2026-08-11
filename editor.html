@@ -6,7 +6,7 @@
 <title>こぎんトレース台エディタ（T0.5・仮）</title>
 <!-- ?v= はキャッシュバスター。GitHub Pages はJS/CSSをブラウザにキャッシュさせるため、
      更新を出したのに古いままの画面が出る事故（2026-08-06 R7）を防ぐ。改修のたびに上げる。 -->
-<link rel="stylesheet" href="css/editor.css?v=r9">
+<link rel="stylesheet" href="css/editor.css?v=r10">
 </head>
 <body>
 
@@ -60,6 +60,34 @@
       <input type="number" id="grid-h-top" min="3" max="200" value="100" title="縦のマス数">
       <button class="btn-small" id="btn-grid-apply" title="このマス数に変更（塗りは左上基準で残ります）">適用</button>
     </div>
+  </div>
+
+  <!-- R10 用紙（A4）モード: 先に紙とマス目の実寸を決め、A4に入るマス数で方眼を作る。
+       印刷はその実寸のまま等倍でA4 1枚（分割・貼り合わせはしない＝伎海裁定 2026-08-11）。 -->
+  <div class="rb-group">
+    <div class="rb-title">用紙（A4）</div>
+    <div class="rb-body">
+      <span class="rb-lbl">向き</span>
+      <select id="paper-orient" title="紙の向き。よこ長の図案は「A4 よこ」にします">
+        <option value="portrait">A4 たて</option>
+        <option value="landscape">A4 よこ</option>
+      </select>
+      <span class="rb-lbl">マス目</span>
+      <select id="paper-mm" title="紙に出る1マスの大きさ（実寸）。大きいほど数えやすく、入るマス数は減ります">
+        <option value="3">3mm</option>
+        <option value="4">4mm</option>
+        <option value="5" selected>5mm（おすすめ）</option>
+        <option value="6">6mm</option>
+        <option value="8">8mm</option>
+        <option value="custom">自分で決める…</option>
+      </select>
+      <span class="paper-custom hidden" id="paper-mm-custom-wrap">
+        <input type="number" id="paper-mm-custom" min="2" max="20" step="0.5" value="5" title="1マスの実寸(mm)"> mm
+      </span>
+      <button class="btn-primary btn-slim" id="btn-paper-apply" title="A4に入るマス数で方眼を作り直します（塗りは左上基準で残ります）">この紙で作る</button>
+      <span class="paper-badge" id="paper-badge">—</span>
+    </div>
+    <p class="rb-note">A4に<b>入るマス数</b>で方眼を作ります。はみ出す図案は作れません。印刷はこの実寸のまま<b>A4 1枚</b>に出ます（分割なし）。</p>
   </div>
 
   <div class="rb-group grow">
@@ -251,14 +279,15 @@
   </div>
 </div>
 
-<script src="js/image-loader.js?v=r9"></script>
-<script src="js/sample.js?v=r9"></script>
-<script src="js/trace-config.js?v=r9"></script>
-<script src="js/trace-state.js?v=r9"></script>
-<script src="js/trace-library.js?v=r9"></script>
-<script src="js/trace-validate.js?v=r9"></script>
-<script src="js/trace-render.js?v=r9"></script>
-<script src="js/trace-chart.js?v=r9"></script>
-<script src="js/trace-app.js?v=r9"></script>
+<script src="js/image-loader.js?v=r10"></script>
+<script src="js/sample.js?v=r10"></script>
+<script src="js/trace-config.js?v=r10"></script>
+<script src="js/trace-state.js?v=r10"></script>
+<script src="js/trace-library.js?v=r10"></script>
+<script src="js/trace-validate.js?v=r10"></script>
+<script src="js/trace-render.js?v=r10"></script>
+<script src="js/trace-chart.js?v=r10"></script>
+<script src="js/trace-paper.js?v=r10"></script>
+<script src="js/trace-app.js?v=r10"></script>
 </body>
 </html>

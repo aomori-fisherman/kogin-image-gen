@@ -231,6 +231,24 @@ select { width: 100%; background: var(--panel-2); color: var(--text); border: 1p
 .fabric-row input[type="color"] { width: 46px; height: 28px; padding: 0; border: 1px solid var(--line); background: var(--panel-2); border-radius: 4px; cursor: pointer; }
 #fabric-hex { font-family: ui-monospace, Consolas, monospace; }
 
+/* R10 等倍A4印刷（用紙モード）。1マスの実寸(mm)そのままで刷る紙面＝画面でも mm 指定のまま出す。 */
+.tco-bar2 { align-items: center; flex-wrap: wrap; }
+.tco-size-lbl { color: var(--text); font-size: 12px; align-self: center; }
+.tco-bar2 select { min-height: 30px; }
+.tco-plan { color: var(--text-dim); font-size: 12px; align-self: center; }
+.tco-plan.warn { color: #ffb35c; font-weight: 700; }
+.tco-body { }
+.tco-page { background: #fff; margin: 0 auto 14px; padding: 0; border-radius: 4px; width: max-content; max-width: 100%; box-shadow: 0 6px 20px rgba(0,0,0,.45); }
+.tco-page svg { display: block; max-width: 100%; height: auto; }
+
+/* 用紙（A4）モードのリボンUI */
+/* リボン内の select は共通ルール(width:100%)だと帯を占有して他グループを押し出す＝内容幅に戻す */
+.rb-body select { width: auto; min-width: 84px; max-width: 180px; }
+.paper-custom input[type="number"] { width: 58px; }
+.paper-badge { font-size: 11px; color: var(--text-dim); align-self: center; padding: 2px 8px; border-radius: 999px; border: 1px solid var(--line); }
+.paper-badge.ok { color: #7fd6a0; border-color: #2c5540; background: #16281f; }
+.paper-badge.warn { color: #ff9a9a; border-color: #5a2a2a; background: #3a1e1e; font-weight: 700; }
+
 .tco-mode { color: var(--accent); font-size: 12px; font-weight: 700; align-self: center; }
 .tco-check { display: flex; align-items: center; gap: 6px; color: var(--text); font-size: 12px; padding: 0 6px; }
 .tco-check input { width: 16px; height: 16px; }
@@ -243,12 +261,18 @@ select { width: 100%; background: var(--panel-2); color: var(--text); border: 1p
   /* 紙は白。画面用のダーク背景を刷らない（背景グラフィックONのプリンタで黒帯になるのを防ぐ） */
   html, body { background: #fff !important; color: #111 !important; height: auto !important; }
   #trace-chart-overlay { position: static; background: #fff; padding: 0; display: block !important; }
-  .tco-bar, .tco-tip { display: none !important; }
+  .tco-bar, .tco-bar2, .tco-tip { display: none !important; }
   .tco-sheet { box-shadow: none; max-width: 100%; padding: 0; }
   .tco-sheet svg { width: auto; height: auto; max-width: 100%; max-height: 265mm; }
 
+  /* R10 等倍（用紙モード）: SVGの mm 指定をそのまま紙に出す＝縮小をかけない。1枚に収まる寸法で生成済み。 */
+  .tco-page { box-shadow: none !important; border-radius: 0; margin: 0; padding: 0; width: auto; max-width: none;
+    break-inside: avoid; page-break-inside: avoid; break-after: auto; page-break-after: auto; }
+  .tco-page svg { width: auto; height: auto; max-width: none; max-height: none; }
+
   /* 糸色をそのまま刷る（economy だと色を落とすブラウザ/ドライバがあるため exact を明示） */
-  #trace-chart-overlay, .tco-sheet, .tco-sheet svg, .tco-sheet svg * {
+  #trace-chart-overlay, .tco-sheet, .tco-sheet svg, .tco-sheet svg *,
+  .tco-page, .tco-page svg, .tco-page svg * {
     -webkit-print-color-adjust: exact !important;
     color-adjust: exact !important;
     print-color-adjust: exact !important;
