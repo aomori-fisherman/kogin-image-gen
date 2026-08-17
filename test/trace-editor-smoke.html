@@ -278,16 +278,16 @@
   </div>
 </div>
 
-<script src="../js/image-loader.js?v=r10"></script>
-<script src="../js/sample.js?v=r10"></script>
-<script src="../js/trace-config.js?v=r10"></script>
-<script src="../js/trace-state.js?v=r10"></script>
-<script src="../js/trace-library.js?v=r10"></script>
-<script src="../js/trace-validate.js?v=r10"></script>
-<script src="../js/trace-render.js?v=r10"></script>
-<script src="../js/trace-chart.js?v=r10"></script>
-<script src="../js/trace-paper.js?v=r10"></script>
-<script src="../js/trace-app.js?v=r10"></script>
+<script src="../js/image-loader.js?v=r11"></script>
+<script src="../js/sample.js?v=r11"></script>
+<script src="../js/trace-config.js?v=r11"></script>
+<script src="../js/trace-state.js?v=r11"></script>
+<script src="../js/trace-library.js?v=r11"></script>
+<script src="../js/trace-validate.js?v=r11"></script>
+<script src="../js/trace-render.js?v=r11"></script>
+<script src="../js/trace-chart.js?v=r11"></script>
+<script src="../js/trace-paper.js?v=r11"></script>
+<script src="../js/trace-app.js?v=r11"></script>
 
 <div id="trace-harness-result">PENDING</div>
 <script>
@@ -776,7 +776,71 @@ function runSmoke() {
     checks.s26_print_in_mm = !!psvg && psvg.getAttribute('width') === (f5.sheet.w + 'mm') && psvg.getAttribute('height') === (f5.sheet.h + 'mm');
     checks.s26_print_cell_exact_mm = !!psvg && parseFloat(psvg.querySelector('rect.chart-cell').getAttribute('width')) === 5;
     checks.s26_scale_default_real = $('tco-scale') && $('tco-scale').value === 'real';
+
+    // ===== R11 印刷倍率 / A4いっぱい: 既定は100%（実寸）のまま・ボタン一発で紙を使い切る =====
+    checks.s27_zoom_ui_exists = !!$('tco-zoom') && !!$('tco-fit-a4') && !!$('tco-zoom-100') && !!$('tco-orient');
+    checks.s27_zoom_default_100 = $('tco-zoom').value === '1';
+    checks.s27_plan_real_at_100 = /等倍/.test($('tco-plan').textContent) &&
+      !/実寸ではありません/.test($('tco-plan').textContent);
+    var cellW = function () {
+      var sv = ovP.querySelector('.tco-page svg');
+      var c = sv && sv.querySelector('rect.chart-cell');
+      return c ? parseFloat(c.getAttribute('width')) : null;
+    };
+    checks.s27_cell_5mm_at_100 = cellW() === 5;
+    // 150%: 1マスが7.5mmになり・紙はA4のまま・入らない分は切れると出す
+    $('tco-zoom').value = '1.5'; $('tco-zoom').dispatchEvent(new Event('change'));
+    var sv15 = ovP.querySelector('.tco-page svg');
+    checks.s27_zoom_cell_scaled = cellW() === 7.5;
+    checks.s27_zoom_sheet_still_a4 = sv15.getAttribute('width') === (f5.sheet.w + 'mm') &&
+      sv15.getAttribute('height') === (f5.sheet.h + 'mm');
+    checks.s27_zoom_single_page = ovP.querySelectorAll('.tco-page').length === 1;
+    checks.s27_zoom_warns_not_real = /実寸ではありません/.test($('tco-plan').textContent) &&
+      /目まで/.test($('tco-plan').textContent);
+    checks.s27_zoom_warns_on_sheet = /実寸ではありません/.test(sv15.outerHTML);
+    checks.s27_zoom_cutnote = ovP.querySelectorAll('.tco-cutnote').length === 1;
+    // 「実寸100%に戻す」で戻る
+    click('tco-zoom-100');
+    checks.s27_back_to_real = cellW() === 5 && /等倍/.test($('tco-plan').textContent) &&
+      ovP.querySelectorAll('.tco-cutnote').length === 0;
     $('tco-close').click();
+
+    // 小さい図案（12×12目）で「A4いっぱいに大きく」＝マスが3倍以上になって全部入る
+    TraceApp.setPaperInputs(5, 'portrait');
+    click('btn-paper-apply');
+    $('grid-w-top').value = '12'; $('grid-h-top').value = '12';
+    click('btn-grid-apply');
+    md(2, 2); mm(4, 2); mu(4, 2);
+    click('btn-chart');
+    var fz = TP.fitZoom(TP.fitGrid(5, TraceApp.getDoc().grid.cellAspect, 'portrait'), 12, 12);
+    click('tco-fit-a4');
+    var svF = ovP.querySelector('.tco-page svg');
+    checks.s27_fit_zoom_applied = !!svF && svF.getAttribute('data-zoom') === String(fz) && fz > 3;
+    checks.s27_fit_cell_big = cellW() === Math.round(5 * fz * 1000) / 1000 && cellW() >= 15;
+    checks.s27_fit_sheet_still_a4 = svF.getAttribute('width') === (f5.sheet.w + 'mm');
+    checks.s27_fit_nothing_cut = ovP.querySelectorAll('.tco-cutnote').length === 0 &&
+      !/目まで/.test($('tco-plan').textContent);
+    checks.s27_fit_all_lines = svF.querySelectorAll('line.cg-thin, line.cg-5, line.cg-10').length === (12 + 1) * 2;
+    checks.s27_fit_says_not_real = /実寸ではありません/.test($('tco-plan').textContent) &&
+      /実寸ではありません/.test(svF.outerHTML);
+    checks.s27_fit_note_full = /A4いっぱい/.test($('tco-zoomnote').textContent);
+    // よこ長の図案（30×10目）は「よこ」を自動で選んで、より大きく刷る
+    $('tco-close').click();
+    $('grid-w-top').value = '30'; $('grid-h-top').value = '10';
+    click('btn-grid-apply');
+    click('btn-chart');
+    click('tco-fit-a4');
+    var svW = ovP.querySelector('.tco-page svg');
+    var asp = TraceApp.getDoc().grid.cellAspect;
+    var zP = TP.fitZoom(TP.fitGrid(5, asp, 'portrait'), 30, 10);
+    var zL = TP.fitZoom(TP.fitGrid(5, asp, 'landscape'), 30, 10);
+    checks.s27_fit_picks_landscape = !!svW && svW.getAttribute('data-orientation') === 'landscape' &&
+      svW.getAttribute('data-zoom') === String(zL) && zL > zP;
+    checks.s27_fit_orient_sel_synced = $('tco-orient').value === 'landscape';
+    checks.s27_fit_landscape_page_rule = !!document.getElementById('tco-page-rule') &&
+      /landscape/.test(document.getElementById('tco-page-rule').textContent);
+    $('tco-close').click();
+    checks.s27_page_rule_cleared_on_close = !document.getElementById('tco-page-rule');
 
     var ok = Object.keys(checks).every(function (k) { return checks[k]; });
     done({ ok: ok, checks: checks, alerts: window.__alerts, initErr: window.__initErr });

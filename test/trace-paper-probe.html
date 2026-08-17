@@ -6,7 +6,9 @@
      使い方:
        chrome --headless=new --dump-dom      ...?mm=5              → <div id="trace-harness-result"> の RESULT:{...}
        chrome --headless=new --print-to-pdf=out.pdf --no-pdf-header-footer ...?mm=5
-     クエリ: ?mm=3|4|5|6|8（既定5） ?orient=landscape（既定portrait） ?mono=1（白黒） ?over=1（A4超過の保険動作） -->
+     クエリ: ?mm=3|4|5|6|8（既定5） ?orient=landscape（既定portrait） ?mono=1（白黒） ?over=1（A4超過の保険動作）
+             ?zoom=0.5|0.75|1|1.25|1.5|2|3（R11 印刷倍率。既定1＝実寸。実UIの select を操作して駆動する）
+             ?fita4=1（R11の本命「A4いっぱいに大きく」ボタンを実クリック） ?grid=WxH（図案のマス数を小さく作る） -->
 <link rel="stylesheet" href="../css/editor.css">
 <style>@media print { #trace-harness-result { display: none !important; } }</style>
 <body>
@@ -32,10 +34,15 @@
   var ORI = qs('orient', 'portrait') === 'landscape' ? 'landscape' : 'portrait';
   var MONO = location.search.indexOf('mono=1') >= 0;
   var OVER = location.search.indexOf('over=1') >= 0;
+  var ZOOM = parseFloat(qs('zoom', '1'));   // R11 印刷倍率（既定1＝実寸）
+  var FITA4 = location.search.indexOf('fita4=1') >= 0;   // R11 A4いっぱいボタン
+  var GRIDQ = /^(\d+)x(\d+)$/.exec(qs('grid', ''));      // 小さい図案でフィットを試す
 
   // ── 用紙モードでドキュメントを作る（エディタの「この紙で作る」と同じ経路＝TracePaper.fitGrid）──
   var fit = P.fitGrid(MM, CFG.cellAspect, ORI);
-  var doc = S.newDoc(fit.cols + (OVER ? 5 : 0), fit.rows, CFG.cellAspect);
+  var doc = GRIDQ
+    ? S.newDoc(parseInt(GRIDQ[1], 10), parseInt(GRIDQ[2], 10), CFG.cellAspect)
+    : S.newDoc(fit.cols + (OVER ? 5 : 0), fit.rows, CFG.cellAspect);
   doc.paper = { cellMM: fit.cellMM, orientation: fit.orientation };
 
   // 多色の柄（全ラン ≤7目＝float違反なし＝チャート出力可の状態）
@@ -56,6 +63,23 @@
     var cb = document.getElementById('tco-mono');
     if (cb) { cb.checked = true; cb.dispatchEvent(new Event('change')); }
   }
+  // R11: 倍率は実UI（select / ボタン）を操作して反映させる＝画面と印刷が同じ経路を通ることを保証
+  var zoomSel0 = document.getElementById('tco-zoom');
+  var fitBtn0 = document.getElementById('tco-fit-a4');
+  detail.zoomUIExists = !!zoomSel0;
+  detail.fitBtnExists = !!fitBtn0;
+  detail.zoomDefaultValue = zoomSel0 ? zoomSel0.value : null;
+  if (zoomSel0 && ZOOM !== 1) { zoomSel0.value = String(ZOOM); zoomSel0.dispatchEvent(new Event('change')); }
+  // A4いっぱい（本命）は「ボタンを押す」で駆動＝倍率も紙の向きも実装が自動で決める。
+  // 期待値はプローブ側で「たて/よこ両方を計算して大きい方」と独立に立てる。
+  var fitP = P.fitGrid(MM, CFG.cellAspect, 'portrait'), fitL = P.fitGrid(MM, CFG.cellAspect, 'landscape');
+  var zP = P.fitZoom(fitP, doc.grid.w, doc.grid.h), zL = P.fitZoom(fitL, doc.grid.w, doc.grid.h);
+  var EXPECT_FIT = Math.max(zP, zL), EXPECT_ORI = (zL > zP) ? 'landscape' : 'portrait';
+  if (FITA4 && fitBtn0) fitBtn0.click();
+  detail.expectFitZoom = EXPECT_FIT; detail.expectFitOrient = EXPECT_ORI;
+  detail.fitZoomPortrait = zP; detail.fitZoomLandscape = zL;
+  detail.zoomSelValue = zoomSel0 ? zoomSel0.value : null;
+  detail.orientSelValue = document.getElementById('tco-orient') ? document.getElementById('tco-orient').value : null;
 
   var pages = document.querySelectorAll('.tco-page');
   var svg = pages.length ? pages[0].querySelector('svg') : null;
@@ -84,11 +108,21 @@
   detail.fabricRectFill = fabRect ? fabRect.getAttribute('fill') : null;
   detail.initErr = window.__initErr;
 
+  // R11: 実際に画面/紙に効いている倍率・向き（紙面SVGの data-* ＝実装が決めた値）
+  var Z = svg ? parseFloat(svg.getAttribute('data-zoom') || '1') : 1;
+  var EFF_ORI = (svg && svg.getAttribute('data-orientation')) || ORI;
+  var effFit = P.fitGrid(MM, CFG.cellAspect, EFF_ORI);   // 実際に刷る紙での寸法
+  detail.effOrientation = EFF_ORI;
+  detail.zoomQuery = ZOOM; detail.fita4 = FITA4;
+  detail.svgDataZoom = svg ? svg.getAttribute('data-zoom') : null;
+  detail.cutNotes = document.querySelectorAll('.tco-cutnote').length;
+  detail.zoomNoteText = document.getElementById('tco-zoomnote') ? document.getElementById('tco-zoomnote').textContent : null;
+
   // 画面上で mm がどれだけの px に解決されたか（1mm ≒ 96/25.4 = 3.7795px）＝実寸指定が生きている証拠
   if (svg) {
     var r = svg.getBoundingClientRect();
     detail.renderedPx = { w: Math.round(r.width * 10) / 10, h: Math.round(r.height * 10) / 10 };
-    detail.expectPx = { w: Math.round(fit.sheet.w * 96 / 25.4 * 10) / 10, h: Math.round(fit.sheet.h * 96 / 25.4 * 10) / 10 };
+    detail.expectPx = { w: Math.round(effFit.sheet.w * 96 / 25.4 * 10) / 10, h: Math.round(effFit.sheet.h * 96 / 25.4 * 10) / 10 };
   }
 
   checks.noInitErr = !window.__initErr;
@@ -100,20 +134,64 @@
   checks.gridInsideArea = fit.gridMM.w <= fit.area.w && fit.gridMM.h <= fit.area.h;
 
   if (!OVER) {
-    // ★ 分割しない＝紙は常に1枚
+    // ★ 分割しない＝紙は常に1枚（倍率を上げても増やさない＝入らない分は切る）
     checks.singlePage = pages.length === 1;
     checks.noLegacySheetWhileReal = detail.sheetFallbackCount === 0;
     checks.defaultIsReal = detail.scaleSelValue === 'real';
-    checks.planSaysReal = /等倍/.test(detail.planText || '');
-    // ★ 実寸: SVG は mm 指定・1マスの幅は指定した mm ちょうど
-    checks.svgInMM = detail.svgWidthAttr === (fit.sheet.w + 'mm') && detail.svgHeightAttr === (fit.sheet.h + 'mm');
-    checks.viewBoxIsMM = detail.svgViewBox === ('0 0 ' + fit.sheet.w + ' ' + fit.sheet.h);
-    checks.cellIsExactMM = MONO ? true : Math.abs(detail.cellRectW - MM) < 1e-6;
-    checks.cellHeightAspect = MONO ? true : Math.abs(detail.cellRectH - MM * CFG.cellAspect) < 1e-6;
+    checks.planSaysReal = (Z === 1) ? /等倍/.test(detail.planText || '') : true;
+    // ★ R11 倍率UI: 存在し、既定は 100%（＝R10の実寸のまま）
+    checks.zoomUIExists = !!detail.zoomUIExists;
+    checks.fitBtnExists = !!detail.fitBtnExists;
+    checks.zoomDefaultIs100 = detail.zoomDefaultValue === '1';
+    // ★ 倍率をかけても紙面SVGは A4 1枚ぶんの mm 指定のまま（2枚目に溢れる経路を作らない）
+    checks.svgInMM = detail.svgWidthAttr === (effFit.sheet.w + 'mm') && detail.svgHeightAttr === (effFit.sheet.h + 'mm');
+    checks.viewBoxIsMM = detail.svgViewBox === ('0 0 ' + effFit.sheet.w + ' ' + effFit.sheet.h);
+    if (FITA4) {
+      // ★ A4いっぱい（R11本命）: ボタン一発で図案が紙いっぱいになり、全部入る
+      checks.fitZoomApplied = Math.abs(Z - EXPECT_FIT) < 1e-9;
+      checks.fitPicksBestOrient = EFF_ORI === EXPECT_ORI;
+      checks.fitOrientSelSynced = detail.orientSelValue === EFF_ORI;
+      checks.fitZoomEnlarges = Z > 1;
+      checks.fitCellBigger = !MONO && detail.cellRectW ? Math.abs(detail.cellRectW - MM * Z) < 1e-6 : true;
+      checks.fitNothingCut = detail.cutNotes === 0 && !/目まで/.test(detail.planText || '');
+      checks.fitAllLinesDrawn = lines.length === (doc.grid.w + 1) + (doc.grid.h + 1);
+      checks.fitUsesPage = (function () {
+        var pl = P.zoomPlan(effFit, doc.grid.w, doc.grid.h, Z);
+        return pl.fillPct >= 90 && !pl.cellsCut;     // 紙を9割以上使い、切れていない
+      })();
+      checks.fitSaysNotRealSize = /実寸ではありません/.test(detail.planText || '') &&
+                                  !!svg && /実寸ではありません/.test(svg.outerHTML);
+      checks.fitShowsPct = new RegExp(Math.round(Z * 100) + '%').test(detail.planText || '');
+      checks.fitNoteSaysFull = /A4いっぱい/.test(detail.zoomNoteText || '');
+    } else if (Z !== 1) {
+      checks.zoomApplied = Math.abs(Z - ZOOM) < 1e-9;
+      checks.zoomCellScaled = MONO || Math.abs(detail.cellRectW - MM * ZOOM) < 1e-6;
+      checks.zoomWarnsNotRealSizeInPlan = /実寸ではありません/.test(detail.planText || '');
+      checks.zoomWarnsNotRealSizeOnSheet = !!svg && /実寸ではありません/.test(svg.outerHTML);
+      checks.zoomPctShown = new RegExp(Math.round(ZOOM * 100) + '%').test(detail.planText || '');
+      if (ZOOM > 1) {
+        // A4いっぱいで作った図案を更に拡大＝入りきらない＝切れる旨を画面と紙の両方に出す
+        checks.zoomCutRangeShownInPlan = /目まで/.test(detail.planText || '');
+        checks.zoomCutNoteShown = detail.cutNotes === 1;
+        checks.zoomCutMarkOnSheet = !!svg && /stroke-dasharray="2 1\.2"/.test(svg.outerHTML);
+      } else {
+        checks.shrinkNothingCut = detail.cutNotes === 0;
+      }
+    } else {
+      checks.noZoomWarnWhenReal = !/実寸ではありません/.test(detail.planText || '');
+      checks.noCutNoteWhenReal = detail.cutNotes === 0;
+      checks.cellIsExactMMAtReal = MONO || Math.abs(detail.cellRectW - MM) < 1e-6;
+    }
+    // 1マスの実寸＝指定mm×倍率（倍率100%なら指定mmちょうど＝R10の保証）
+    checks.cellIsExactMM = MONO ? true : Math.abs(detail.cellRectW - MM * Z) < 1e-6;
+    checks.cellHeightAspect = MONO ? true : Math.abs(detail.cellRectH - MM * CFG.cellAspect * Z) < 1e-6;
     // 画面での実解決px（mm指定が効いていれば 96dpi 換算と一致。誤差1px許容）
     checks.mmResolvesToPx = !detail.renderedPx || Math.abs(detail.renderedPx.w - detail.expectPx.w) <= 1;
-    // 方眼線は（列+1）＋（行+1）本
-    checks.gridLineCount = lines.length === (doc.grid.w + 1) + (doc.grid.h + 1);
+    // 方眼線は（紙に出た列+1）＋（行+1）本
+    checks.gridLineCount = (function () {
+      var pl = P.zoomPlan(effFit, doc.grid.w, doc.grid.h, Z);
+      return lines.length === (pl.cols + 1) + (pl.rows + 1);
+    })();
     if (MONO) {
       checks.monoHasNoColorCells = cells.length === 0;
       checks.monoShowsSymbols = syms.length > 0;
@@ -133,16 +211,22 @@
   }
 
   // 「用紙に合わせて縮小」へ切り替えると従来の1枚チャートに戻る（既存機能を壊していない）
-  if (scaleSel && !OVER) {
+  // ※ 倍率つきで開いた時はここを走らせない（--print-to-pdf で刷られるのは最終状態なので、
+  //    倍率をかけた紙面のまま残す必要がある）
+  if (scaleSel && !OVER && ZOOM === 1 && !FITA4) {
     scaleSel.value = 'fit';
     scaleSel.dispatchEvent(new Event('change'));
     detail.afterFitSheets = document.querySelectorAll('.tco-sheet').length;
     detail.afterFitPages = document.querySelectorAll('.tco-page').length;
     checks.fitFallbackWorks = detail.afterFitSheets === 1 && detail.afterFitPages === 0;
+    // R11: 縮小モードは「用紙に合わせる」＝倍率の考え方と別物なので、倍率は100%に戻して無効化する
+    var zs2 = document.getElementById('tco-zoom');
+    checks.zoomDisabledInFitMode = !!zs2 && zs2.disabled === true && zs2.value === '1';
     scaleSel.value = 'real';
     scaleSel.dispatchEvent(new Event('change'));
     detail.backToRealPages = document.querySelectorAll('.tco-page').length;
     checks.backToRealWorks = detail.backToRealPages === 1;
+    checks.zoomEnabledInRealMode = !!zs2 && zs2.disabled === false;
   }
 
   detail.builtColorMode = built.colorMode;   // C.open の戻り（既存プローブ互換）

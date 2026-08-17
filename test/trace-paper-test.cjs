@@ -136,5 +136,184 @@ function expectFit(mm, aspect, orientation) {
   assert(store.current().grid.w === f.cols, 'undo restores previous grid');
 })();
 
+// ── R11 印刷倍率（既定100%＝実寸／本命=A4いっぱいフィット／紙は常にA4 1枚＝入らない分は切れる）──
+// 倍率は「紙面の中の図案（方眼）だけ」にかかる＝紙面SVGは常に 188×275mm。
+
+// 9. clampZoom: 不正値・範囲外の丸め（既定は必ず 1.0＝実寸）
+(() => {
+  assert(P.clampZoom(undefined) === 1, 'zoom undefined -> 1 (既定は実寸)');
+  assert(P.clampZoom(null) === 1, 'zoom null -> 1');
+  assert(P.clampZoom(NaN) === 1, 'zoom NaN -> 1');
+  assert(P.clampZoom(0) === 1, 'zoom 0 -> 1');
+  assert(P.clampZoom(-2) === 1, 'zoom negative -> 1');
+  assert(P.clampZoom('1.5') === 1.5, 'zoom "1.5"（select の文字列）-> 1.5');
+  assert(P.clampZoom(0.1) === P.ZOOM_MIN, 'zoom 0.1 -> ZOOM_MIN');
+  assert(P.clampZoom(99) === P.ZOOM_MAX, 'zoom 99 -> ZOOM_MAX');
+  assert(P.ZOOM_MIN === 0.5 && P.ZOOM_MAX >= 3, 'zoom range 50%〜（A4いっぱいで3倍以上になる図案があるので上限は広い）');
+  assert(P.ZOOM_PRESETS.indexOf(1) >= 0, 'presets contain 100%');
+})();
+
+// 10. zoomPlan: 100% は R10 と同じ（実寸・切れない）
+(() => {
+  const f = P.fitGrid(5, 1.0, 'portrait');            // 36×49
+  const pl = P.zoomPlan(f, f.cols, f.rows, 1);
+  assert(pl.isReal && pl.pct === 100, '100% -> isReal');
+  assert(pl.cols === f.cols && pl.rows === f.rows, '100%: 全マスが紙に出る');
+  assert(!pl.cellsCut, '100%: 切れない');
+  assert(pl.pageMM.w === f.sheet.w && pl.pageMM.h === f.sheet.h, '100%: 紙は紙面（188×275）');
+  assert(pl.cellMM.w === 5 && pl.baseCellMM.w === 5, '100%: 紙の上のマスは 5mm のまま');
+  assert(pl.gridMM.w === 180 && pl.gridMM.h === 245, '100%: 方眼の実寸 180×245mm');
+})();
+
+// 11. zoomPlan: 拡大すると1マスが大きくなり、紙に入るマス数が減る（テスト側で独立計算）
+(() => {
+  const f = P.fitGrid(5, 1.0, 'portrait');
+  const AREA_W = 188 - 6, AREA_H = 275 - 8 - 4 - 14;   // 方眼を置ける面積（テスト側で独立に持つ）
+  assert(AREA_W === 182 && AREA_H === 249, '方眼面積 182×249mm（独立計算）');
+  [1.25, 1.5, 2, 3].forEach((z) => {
+    const pl = P.zoomPlan(f, f.cols, f.rows, z);
+    const expCols = Math.min(f.cols, Math.floor(AREA_W / (5 * z)));
+    const expRows = Math.min(f.rows, Math.floor(AREA_H / (5 * z)));
+    assert(pl.cols === expCols, 'zoom ' + z + ': cols ' + pl.cols + ' === ' + expCols);
+    assert(pl.rows === expRows, 'zoom ' + z + ': rows ' + pl.rows + ' === ' + expRows);
+    assert(pl.cellsCut, 'zoom ' + z + ': A4いっぱいの図案を更に拡大＝切れる');
+    assert(Math.abs(pl.cellMM.w - 5 * z) < 1e-9, 'zoom ' + z + ': 紙の上のマス = 5mm×' + z);
+    assert(pl.pageMM.w === 188 && pl.pageMM.h === 275, 'zoom ' + z + ': 紙（A4）は変わらない＝常に1枚');
+    assert(pl.gridMM.w <= AREA_W + 1e-9 && pl.gridMM.h <= AREA_H + 1e-9, 'zoom ' + z + ': 方眼は面積を超えない（凡例に重ねない）');
+  });
+  // 固定値回帰（A4たて・5mm・36×49目）
+  const p15 = P.zoomPlan(f, f.cols, f.rows, 1.5);
+  assert(p15.cols === 24 && p15.rows === 33, '150%: 24×33目まで（実測固定値・いまは ' + p15.cols + '×' + p15.rows + '）');
+  const p20 = P.zoomPlan(f, f.cols, f.rows, 2);
+  assert(p20.cols === 18 && p20.rows === 24, '200%: 18×24目まで（いまは ' + p20.cols + '×' + p20.rows + '）');
+})();
+
+// 12. zoomPlan: 縮小は全部出る（切れない）／マスは小さくなる
+(() => {
+  const f = P.fitGrid(5, 1.0, 'portrait');
+  [0.5, 0.75].forEach((z) => {
+    const pl = P.zoomPlan(f, f.cols, f.rows, z);
+    assert(pl.cols === f.cols && pl.rows === f.rows, 'zoom ' + z + ': 縮小は全マス出る');
+    assert(!pl.cellsCut, 'zoom ' + z + ': 縮小は切れない');
+    assert(Math.abs(pl.cellMM.w - 5 * z) < 1e-9, 'zoom ' + z + ': マスは 5mm×' + z);
+    assert(!pl.isReal, 'zoom ' + z + ': 実寸ではない');
+  });
+})();
+
+// 12b. fitZoom（A4いっぱい・R11の本命）: どんな図案でも「全部入る最大の倍率」を返す
+(() => {
+  const AREA_W = 182, AREA_H = 249;
+  const cases = [
+    // [cellMM, orientation, gridW, gridH]
+    [5, 'portrait', 36, 49],   // A4いっぱいで作った図案（ほぼ等倍）
+    [5, 'portrait', 12, 12],   // 小さい図案（大きく引き伸ばせる＝ハートFBの本丸）
+    [5, 'portrait', 20, 30],
+    [3, 'portrait', 20, 20],
+    [5, 'landscape', 53, 32],
+    [5, 'portrait', 60, 60],   // A4に入らない図案（縮小側のフィット）
+    [8, 'portrait', 10, 40]    // 縦長（縦が先に当たる）
+  ];
+  cases.forEach((c) => {
+    const f = P.fitGrid(c[0], 1.0, c[1]);
+    const z = P.fitZoom(f, c[2], c[3]);
+    const pl = P.zoomPlan(f, c[2], c[3], z);
+    const label = c[0] + 'mm ' + c[1] + ' ' + c[2] + '×' + c[3] + ' -> ' + Math.round(z * 100) + '%';
+    // ★ 全部入る（切れない）
+    assert(!pl.cellsCut, label + ': 図案が全部A4に入る（切れない）');
+    assert(pl.cols === c[2] && pl.rows === c[3], label + ': 全マスが出る');
+    // ★ 面積を超えない
+    assert(pl.gridMM.w <= f.area.w + 1e-9 && pl.gridMM.h <= f.area.h + 1e-9, label + ': 方眼が面積内');
+    // ★ 「最大」＝もう1%上げると必ずはみ出す（紙を使い切っている）
+    if (z < P.ZOOM_MAX) {
+      const bigger = P.zoomPlan(f, c[2], c[3], z * 1.02);
+      assert(bigger.cellsCut, label + ': これ以上拡大すると入らない＝最大サイズ');
+      // 縦横どちらかは9割以上使う
+      assert(pl.fillPct >= 90, label + ': 紙を使い切る（fill ' + pl.fillPct + '%）');
+    }
+  });
+  // 小さい図案は実際に大きく引き伸ばされる（12×12@5mm → 3倍以上・1マス15mm以上）
+  const fs = P.fitGrid(5, 1.0, 'portrait');
+  const zs = P.fitZoom(fs, 12, 12);
+  assert(zs > 3, '12×12@5mm は3倍超に拡大される（' + zs + '）');
+  const pls = P.zoomPlan(fs, 12, 12, zs);
+  assert(pls.cellMM.w >= 15, '12×12@5mm: 紙の上のマスが15mm以上になる（' + pls.cellMM.w + 'mm）');
+  // A4に入らない図案は縮小側にフィットする（60×60@5mm）
+  assert(P.fitZoom(fs, 60, 60) < 1, '60×60@5mm は縮小フィット（' + P.fitZoom(fs, 60, 60) + '）');
+  // 異常値でも壊れない
+  assert(P.fitZoom(fs, 0, 0) === P.ZOOM_MAX, '0×0目 -> 上限にクランプ（NaN/Infinityを返さない）');
+})();
+
+// 13. zoomSummary: 100%以外は「実寸ではありません」と必ず書く（UIと同じ関数を通す）
+(() => {
+  const f = P.fitGrid(5, 1.0, 'portrait');
+  const s1 = P.zoomSummary(P.zoomPlan(f, f.cols, f.rows, 1));
+  assert(/等倍/.test(s1) && !/実寸ではありません/.test(s1), '100% は「等倍」表記 (' + s1 + ')');
+  const s15 = P.zoomSummary(P.zoomPlan(f, f.cols, f.rows, 1.5));
+  assert(/拡大150%/.test(s15) && /実寸ではありません/.test(s15), '150% は拡大＋実寸否定 (' + s15 + ')');
+  assert(/5mm → 紙の上 7\.5mm/.test(s15), '150% は紙の上のmmを書く (' + s15 + ')');
+  const s05 = P.zoomSummary(P.zoomPlan(f, f.cols, f.rows, 0.5));
+  assert(/縮小50%/.test(s05) && /実寸ではありません/.test(s05), '50% は縮小＋実寸否定 (' + s05 + ')');
+})();
+
+// 14. buildSheetSVG: 倍率は「紙面の中のマス目」にだけ乗る（紙面は常にA4 1枚＝188×275mm）
+(() => {
+  const S = require('../js/trace-state.js');
+  const f = P.fitGrid(5, 1.0, 'portrait');
+  const doc = S.newDoc(f.cols, f.rows, 1.0);
+  doc.paper = { cellMM: 5, orientation: 'portrait' };
+  S.paintRun(doc.cells, 2, 2, 6, 'w01');
+  const ctx = { colorMode: true, used: [{ colorId: 'w01', symbol: '●', name: '白', count: 5, hex: '#ffffff' }],
+    symById: { w01: '●' }, hexById: { w01: '#ffffff' }, fabricHex: '#1b2a4a', fabricName: '紺',
+    darkFabric: true, evenRuns: 0, dateStr: '2026/8/17' };
+  const cellW = (svg) => { const m = /<rect class="chart-cell"[^>]*? width="([\d.]+)"/.exec(svg); return m ? parseFloat(m[1]) : null; };
+
+  const a = P.buildSheetSVG(doc, doc.paper, ctx);                    // 引数省略＝R10互換
+  const b = P.buildSheetSVG(doc, doc.paper, ctx, { zoom: 1 });
+  assert(a.svgString === b.svgString, 'zoom省略 と zoom:1 の出力が完全一致（R10互換）');
+  assert(/width="188mm" height="275mm"/.test(a.svgString), '100%: 188mm×275mm');
+  assert(/viewBox="0 0 188 275"/.test(a.svgString), '100%: viewBox は紙面のmm');
+  assert(a.zoom === 1 && a.plan.isReal, '100%: 戻り値も等倍');
+  assert(!/実寸ではありません/.test(a.svgString), '100%: 紙面に実寸否定の注記は出ない');
+  assert(cellW(a.svgString) === 5, '100%: 1マス=5mm');
+
+  const c = P.buildSheetSVG(doc, doc.paper, ctx, { zoom: 1.5 });
+  assert(/width="188mm" height="275mm"/.test(c.svgString), '150%でも紙面は 188mm×275mm＝A4 1枚のまま');
+  assert(/viewBox="0 0 188 275"/.test(c.svgString), '150%: viewBox も据え置き');
+  assert(/data-zoom="1.5"/.test(c.svgString), '150%: data-zoom を持つ');
+  assert(cellW(c.svgString) === 7.5, '150%: 1マスが 7.5mm になる（' + cellW(c.svgString) + '）');
+  assert(/実寸ではありません/.test(c.svgString), '150%: 紙面自体に「実寸ではありません」を刷る');
+  assert(/倍率150%/.test(c.svgString) && /紙の上 7\.5mm/.test(c.svgString), '150%: 倍率と紙の上のmmを刷る');
+  assert(/24×33目まで/.test(c.svgString), '150%: 切れる範囲を紙面に刷る');
+  assert(/stroke-dasharray="2 1\.2"/.test(c.svgString), '150%: 切れた端に赤い破線が入る');
+  assert(c.cols === 24 && c.rows === 33, '150%: 描画したマス数も24×33');
+
+  const d = P.buildSheetSVG(doc, doc.paper, ctx, { zoom: 0.5 });
+  assert(/width="188mm" height="275mm"/.test(d.svgString), '50%でも紙面は 188mm×275mm');
+  assert(cellW(d.svgString) === 2.5, '50%: 1マスが 2.5mm');
+  assert(/縮小50%/.test(d.svgString) && /実寸ではありません/.test(d.svgString), '50%: 紙面に縮小＋実寸否定');
+  assert(d.cols === f.cols && d.rows === f.rows, '50%: 全マス描く（切れない）');
+
+  // A4いっぱい（本命）: 小さい図案を開いて fitZoom を通すと、1枚に全部入って紙を使い切る
+  const small = S.newDoc(12, 12, 1.0);
+  small.paper = { cellMM: 5, orientation: 'portrait' };
+  S.paintRun(small.cells, 3, 2, 6, 'w01');
+  const zf = P.fitZoom(f, 12, 12);
+  const g = P.buildSheetSVG(small, small.paper, ctx, { zoom: zf });
+  assert(/width="188mm" height="275mm"/.test(g.svgString), 'A4いっぱい: 紙面は 188mm×275mm（1枚）');
+  assert(g.cols === 12 && g.rows === 12, 'A4いっぱい: 12×12目が全部出る');
+  assert(!g.overflow && !g.plan.cellsCut, 'A4いっぱい: 切れない');
+  assert(cellW(g.svgString) >= 15, 'A4いっぱい: 1マスが15mm以上になる（' + cellW(g.svgString) + 'mm）');
+  assert(g.plan.gridMM.w >= 180, 'A4いっぱい: 方眼が紙の横幅をほぼ使い切る（' + g.plan.gridMM.w + 'mm）');
+
+  // 不正な倍率でも壊れない（1.0＝実寸に落ちる）
+  const e = P.buildSheetSVG(doc, doc.paper, ctx, { zoom: 'abc' });
+  assert(e.svgString === a.svgString, '不正な倍率 -> 等倍にフォールバック');
+  // ★ どの倍率でも紙面SVGは常にA4 1枚ぶん（＝2枚目に溢れる経路を作らない）
+  [0.5, 0.75, 1, 1.25, 1.5, 2, 3, 10].forEach((z) => {
+    const sv = P.buildSheetSVG(doc, doc.paper, ctx, { zoom: z }).svgString;
+    assert(/width="188mm" height="275mm"/.test(sv), 'zoom ' + z + ': 紙面は常に 188×275mm');
+  });
+})();
+
 console.log('\ntrace-paper-test: ' + pass + ' passed, ' + fail + ' failed');
 process.exit(fail ? 1 : 0);

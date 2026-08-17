@@ -233,6 +233,26 @@
     };
   }
 
+  // 倍率プリセットの <option>（R11）。1.0＝実寸を既定として明示する。
+  // fitZ（A4いっぱいの倍率）とプリセット外の現在値は、選択肢に足して「いまの倍率」を必ず見せる。
+  function zoomOptions(cur, fitZ) {
+    var TP = (typeof window !== 'undefined') ? window.TracePaper : null;
+    var list = ((TP && TP.ZOOM_PRESETS) ? TP.ZOOM_PRESETS : [0.5, 0.75, 1, 1.25, 1.5, 2, 3]).slice();
+    var labels = {};
+    if (fitZ && list.indexOf(fitZ) < 0) { list.push(fitZ); labels[fitZ] = 'A4いっぱい'; }
+    if (cur && list.indexOf(cur) < 0) list.push(cur);
+    list.sort(function (a, b) { return a - b; });
+    var out = [];
+    for (var i = 0; i < list.length; i++) {
+      var z = list[i];
+      var tag = (z === 1) ? '（実寸・既定）' : (labels[z] ? '（' + labels[z] + '）' : '');
+      if (fitZ && z !== 1 && Math.abs(z - fitZ) < 1e-9 && !labels[z]) tag = '（A4いっぱい）';
+      out.push('<option value="' + z + '"' + (Math.abs(z - cur) < 1e-9 ? ' selected' : '') + '>' +
+        Math.round(z * 100) + '%' + tag + '</option>');
+    }
+    return out.join('');
+  }
+
   // 画面にオーバーレイして印刷
   // 印刷用の紙面はこのオーバーレイをそのまま刷る（@media print で他を隠す）＝画面プレビュー＝紙面。
   function open(doc, vr, cfg, opts) {
@@ -244,7 +264,12 @@
       TP.fitsOnPage(doc.grid.w, doc.grid.h, paper.cellMM, doc.grid.cellAspect, paper.orientation).ok);
     var state = {
       color: !(opts && opts.color === false),
-      scale: (opts && opts.scale) || (canReal ? 'real' : 'fit')
+      scale: (opts && opts.scale) || (canReal ? 'real' : 'fit'),
+      // R11 印刷倍率。既定は 1.0＝R10の等倍（実寸）。等倍のときだけ倍率を選べる。
+      zoom: (TP && opts && opts.zoom) ? TP.clampZoom(opts.zoom) : 1,
+      // R11 印刷時の紙の向き。既定は作った時の向き（doc.paper）＝R10と同じ。ここで変えても図案は変えない
+      // （印刷だけの向き。よこ長の図案は「よこ」の方が大きく刷れる）。
+      orient: (paper && paper.orientation === 'landscape') ? 'landscape' : 'portrait'
     };
     if (state.scale === 'real' && !TP) state.scale = 'fit';
     var built = buildChartSVG(doc, vr, cfg, state);
@@ -275,10 +300,30 @@
         '</select>' +
         '<span class="tco-plan" id="tco-plan">—</span>' +
       '</div>' +
+      // ── 倍率（R11・伎海FB 2026-08-17）。本命は「A4いっぱいに大きく」＝ワンクリックで紙を使い切る。
+      //    既定は100%＝実寸（R10のまま）。100%以外は「実寸ではありません」を画面にも紙にも出す。 ──
+      '<div class="tco-bar tco-zoombar">' +
+        '<button id="tco-fit-a4" class="btn-primary" title="図案がA4 1枚にいっぱいに入る大きさへ自動で拡大します（実寸ではなくなります）。刺し図が小さくて見にくい時はこれ。">' +
+          'A4いっぱいに大きく' +
+        '</button>' +
+        '<label class="tco-size-lbl" for="tco-zoom">倍率</label>' +
+        '<select id="tco-zoom" title="紙に出る図案の大きさ。100%＝作成画面のマス目の実寸そのまま（既定）。100%以外は実寸ではありません。紙は常にA4 1枚＝入らない分は切れます（分割はしません）。">' +
+          zoomOptions(state.zoom) +
+        '</select>' +
+        '<button id="tco-zoom-100" class="btn-small" title="実寸（マス目のmmが定規どおり）に戻します">実寸100%に戻す</button>' +
+        '<label class="tco-size-lbl" for="tco-orient">紙の向き</label>' +
+        '<select id="tco-orient" title="印刷する紙の向き（図案そのものは変わりません）。よこ長の図案は「よこ」にすると大きく刷れます。「A4いっぱいに大きく」は大きく刷れる方を自動で選びます。">' +
+          '<option value="portrait"' + (state.orient === 'portrait' ? ' selected' : '') + '>A4 たて</option>' +
+          '<option value="landscape"' + (state.orient === 'landscape' ? ' selected' : '') + '>A4 よこ</option>' +
+        '</select>' +
+        '<span class="tco-plan" id="tco-zoomnote">—</span>' +
+      '</div>' +
       '<div class="tco-body"><div class="tco-sheet">' + built.svgString + '</div></div>' +
       '<p class="tco-tip">色が出ない時は、プリンタ側の設定が「白黒／グレースケール」になっていないか確認してください（印刷画面で「カラー」を選ぶ）。<br>' +
       '布の色（方眼の地）もそのまま刷ります。濃い布はインクを多く使うので、節約したい時は「白黒（記号だけ）で印刷する」を使ってください。<br>' +
-      '<b>等倍</b>で刷る時は、印刷画面を<b>用紙A4・拡大縮小100%（既定）・余白 既定</b>のままにしてください（変えるとマス目の実寸がずれます）。</p>';
+      '<b>等倍</b>で刷る時は、印刷画面を<b>用紙A4・拡大縮小100%（既定）・余白 既定</b>のままにしてください（変えるとマス目の実寸がずれます）。<br>' +
+      '<b>「A4いっぱいに大きく」</b>＝図案がA4 1枚に最大サイズで入る倍率を自動で計算して拡大します（刺し図が小さくて見にくい時用）。' +
+      '<b>倍率が100%以外だと実寸ではありません</b>（「実寸100%に戻す」で戻ります）。紙は常に<b>A4 1枚</b>＝入りきらない分は切れます（分割・貼り合わせはしません）。PNG保存は倍率の影響を受けません。</p>';
     ov.style.display = 'block';
 
     var body = ov.querySelector('.tco-body');
@@ -293,27 +338,100 @@
       el.textContent = '@media print { @page { size: A4 landscape; margin: 10mm; } }';
     }
 
+    // 印刷に使う紙（向きだけ画面で差し替えられる。図案＝doc.paper は変えない）
+    function effPaper() {
+      return paper ? { cellMM: paper.cellMM, orientation: state.orient } : null;
+    }
+    // いまの図案が「A4いっぱい」に入る倍率（R11の本命）。紙・マス目の実寸から純関数で出す。
+    function a4FitZoom(orient) {
+      var TPx = window.TracePaper;
+      if (!TPx || !paper || !paper.cellMM) return 1;
+      var f = TPx.fitGrid(paper.cellMM, doc.grid.cellAspect, orient || state.orient);
+      return TPx.fitZoom(f, doc.grid.w, doc.grid.h);
+    }
+    // たて/よこのうち「大きく刷れる方」を選ぶ（よこ長の図案は よこ の方が明らかに大きくなる）
+    function bestA4Fit() {
+      var p = a4FitZoom('portrait'), l = a4FitZoom('landscape');
+      return (l > p) ? { orient: 'landscape', zoom: l } : { orient: 'portrait', zoom: p };
+    }
+
     function render() {
       var TPx = window.TracePaper;
+      var zoomSel = document.getElementById('tco-zoom');
+      var fitBtn = document.getElementById('tco-fit-a4');
+      var b100 = document.getElementById('tco-zoom-100');
+      var zoomNote = document.getElementById('tco-zoomnote');
+      var orientSel = document.getElementById('tco-orient');
       if (state.scale === 'real' && TPx && paper && paper.cellMM) {
-        var sheet = TPx.buildSheetSVG(doc, paper, paperContext(doc, vr, cfg, state.color));
-        body.innerHTML = '<div class="tco-page">' + sheet.svgString + '</div>';
+        var fitZ = a4FitZoom();
+        if (zoomSel) { zoomSel.disabled = false; zoomSel.innerHTML = zoomOptions(state.zoom, fitZ); }
+        if (fitBtn) fitBtn.disabled = false;
+        if (b100) b100.disabled = (state.zoom === 1);
+        if (orientSel) { orientSel.disabled = false; orientSel.value = state.orient; }
+        var sheet = TPx.buildSheetSVG(doc, effPaper(), paperContext(doc, vr, cfg, state.color), { zoom: state.zoom });
+        var pl = sheet.plan;
+        body.innerHTML = '<div class="tco-page">' + sheet.svgString + '</div>' +
+          (pl.cellsCut
+            ? '<p class="tco-cutnote">⚠ この倍率だと図案が紙に入りきりません。' +
+              '紙に出るのは<b>左上から ' + pl.cols + '×' + pl.rows + '目まで</b>（赤い破線から先は切れます）。' +
+              '全部を大きく出したい時は「A4いっぱいに大きく」を押してください（分割・貼り合わせはしません）。</p>'
+            : '');
         setPageRule(sheet.orientation);
-        planEl.textContent = 'A4' + (sheet.orientation === 'landscape' ? 'よこ' : 'たて') + ' 1枚・等倍（マス ' + paper.cellMM + 'mm）' +
-          (sheet.overflow ? '　⚠ 図案がA4に入りきりません（' + sheet.fit.cols + '×' + sheet.fit.rows + '目まで）' : '');
-        planEl.className = 'tco-plan' + (sheet.overflow ? ' warn' : '');
+        planEl.textContent = 'A4' + (sheet.orientation === 'landscape' ? 'よこ' : 'たて') + ' 1枚・' +
+          (pl.isReal ? '等倍（マス ' + paper.cellMM + 'mm）' : TPx.zoomSummary(pl)) +
+          (pl.cellsCut ? '　⚠ 紙に出るのは左上から ' + pl.cols + '×' + pl.rows + '目まで（右と下は切れます）' : '');
+        planEl.className = 'tco-plan' + ((pl.cellsCut || !pl.isReal) ? ' warn' : '');
+        if (zoomNote) {
+          var atFit = Math.abs(state.zoom - fitZ) < 1e-9;
+          var best = bestA4Fit();
+          zoomNote.textContent = (atFit
+            ? '✓ いまA4いっぱい（' + Math.round(fitZ * 100) + '%）・紙の上のマス ' + pl.cellMM.w + 'mm'
+            : 'A4いっぱい＝' + Math.round(fitZ * 100) + '%（マス ' + pl.baseCellMM.w + 'mm → ' +
+              (Math.round(pl.baseCellMM.w * fitZ * 10) / 10) + 'mm）') +
+            (best.orient !== state.orient && best.zoom > fitZ * 1.05
+              ? '　※ 紙を「A4 ' + (best.orient === 'landscape' ? 'よこ' : 'たて') + '」にすると ' +
+                Math.round(best.zoom * 100) + '% まで大きくできます'
+              : '');
+          zoomNote.className = 'tco-plan' + (atFit ? ' warn' : '');
+        }
         state.lastSheet = sheet;
       } else {
+        // 「用紙に合わせて縮小」は元々そのページに合わせる縮尺＝倍率とは別物なので使わせない（100%に戻す）
+        state.zoom = 1;
+        if (zoomSel) { zoomSel.innerHTML = zoomOptions(1); zoomSel.disabled = true; }
+        if (fitBtn) fitBtn.disabled = true;
+        if (b100) b100.disabled = true;
+        if (orientSel) orientSel.disabled = true;
         body.innerHTML = '<div class="tco-sheet">' + buildChartSVG(doc, vr, cfg, state).svgString + '</div>';
         setPageRule('portrait');
         planEl.textContent = 'A4 1枚（図案全体を用紙に合わせて縮小）' +
           (canReal ? '' : (paper && paper.cellMM ? '　※ いまのマス数はA4に入らないため等倍は選べません' : '　※「用紙（A4）」でマス目の実寸を決めると等倍で刷れます'));
         planEl.className = 'tco-plan';
+        if (zoomNote) {
+          zoomNote.textContent = '※ 倍率・A4いっぱいは「等倍（実寸そのまま）」のときだけ使えます';
+          zoomNote.className = 'tco-plan';
+        }
         state.lastSheet = null;
       }
     }
 
     document.getElementById('tco-scale').onchange = function () { state.scale = this.value; render(); };
+    document.getElementById('tco-zoom').onchange = function () {
+      state.zoom = (window.TracePaper ? window.TracePaper.clampZoom(this.value) : 1);
+      render();
+    };
+    // ★ ワンクリックで「A4まるまる1枚に大きく」（ハートFB: 小さくて細かいところが見にくい）
+    //   大きく刷れる方の向き（たて/よこ）も同時に選ぶ＝よこ長の図案を小さいまま刷らせない
+    document.getElementById('tco-fit-a4').onclick = function () {
+      var best = bestA4Fit();
+      state.orient = best.orient; state.zoom = best.zoom;
+      render();
+    };
+    document.getElementById('tco-zoom-100').onclick = function () { state.zoom = 1; render(); };
+    document.getElementById('tco-orient').onchange = function () {
+      state.orient = (this.value === 'landscape') ? 'landscape' : 'portrait';
+      render();
+    };
     document.getElementById('tco-close').onclick = function () { ov.style.display = 'none'; setPageRule('portrait'); };
     document.getElementById('tco-print').onclick = function () { window.print(); };
     document.getElementById('tco-png').onclick = function () { exportPNG(doc, vr, cfg, state); };
