@@ -468,6 +468,12 @@
     tool = t; drag = null; ghostCells = null; hoverCell = null;
     if (t !== 'select') selection = selection; // 選択は保持
     for (var i = 0; i < TOOLS.length; i++) { var b = $('tool-' + TOOLS[i]); if (b) b.classList.toggle('active', TOOLS[i] === t); }
+    // #28 R12 上部バー下のペン/消しゴム（よく使う道具）も同じ状態にそろえる。ペン/消しゴム以外を選んだ時はどちらも消灯。
+    var qbs = document.querySelectorAll('.qt-btn[data-tool]');
+    for (var q = 0; q < qbs.length; q++) {
+      var qOn = qbs[q].getAttribute('data-tool') === t;
+      qbs[q].classList.toggle('active', qOn); qbs[q].setAttribute('aria-pressed', qOn ? 'true' : 'false');
+    }
     // #20 キャンバス上部バーのツール選択（旧 cur-tool-name の表示役を兼ねる＝選択中がそのまま見える）。
     if ($('tool-picker') && $('tool-picker').value !== t) $('tool-picker').value = t;
     if ($('cur-tool-name')) $('cur-tool-name').textContent = TOOL_NAMES[t] || t;   // 旧表示が残る構成でも壊れないよう保持
@@ -477,8 +483,13 @@
   }
   function setActiveColor(id) {
     activeColor = id;
+    // 左パネルの見本と上部バー下の見本（#29 R12）は同じ .sw ＝ここで両方そろう
     var sws = document.querySelectorAll('.sw');
-    for (var i = 0; i < sws.length; i++) sws[i].classList.toggle('active', sws[i].getAttribute('data-id') === id);
+    for (var i = 0; i < sws.length; i++) {
+      var swOn = sws[i].getAttribute('data-id') === id;
+      sws[i].classList.toggle('active', swOn);
+      if (sws[i].tagName === 'BUTTON') sws[i].setAttribute('aria-pressed', swOn ? 'true' : 'false');
+    }
     var o = colorObj(id);
     if ($('active-color')) $('active-color').innerHTML = o ? ('選択中: <b>' + o.name + '</b> ' + (o.code || '')) : '—';
   }
@@ -507,15 +518,38 @@
       else setStatus('ツール: ' + (TOOL_NAMES[t] || t));
     });
   }
+  // 見本を押した時（左パネル・上部バー下で共通）: ラン選択中で選択があれば再着色、それ以外はペンの色を変える。
+  function onSwatchClick() {
+    var id = this.getAttribute('data-id');
+    if (tool === 'select' && selection) recolorSel(id); else setActiveColor(id);
+  }
+  // ✓ の色: 明るい糸色には濃い✓、暗い糸色には白い✓（目の悪い人にも選択中が見えるように）。
+  function checkColorFor(hex) {
+    var m = /^#?([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(hex || ''); if (!m) return '#fff';
+    var y = 0.299 * parseInt(m[1], 16) + 0.587 * parseInt(m[2], 16) + 0.114 * parseInt(m[3], 16);
+    return y > 150 ? '#111' : '#fff';
+  }
   function buildPalette() {
-    var el = $('palette'); if (!el) return; var html = '';
-    for (var i = 0; i < CFG.PALETTE.length; i++) { var p = CFG.PALETTE[i]; html += '<div class="sw" data-id="' + p.id + '" title="' + p.name + ' ' + (p.code || '') + '" style="background:' + p.hex + '"></div>'; }
-    el.innerHTML = html;
-    var sws = el.querySelectorAll('.sw');
-    for (var j = 0; j < sws.length; j++) sws[j].addEventListener('click', function () {
-      var id = this.getAttribute('data-id');
-      if (tool === 'select' && selection) recolorSel(id); else setActiveColor(id);
-    });
+    var el = $('palette');
+    if (el) {
+      var html = '';
+      for (var i = 0; i < CFG.PALETTE.length; i++) { var p = CFG.PALETTE[i]; html += '<div class="sw" data-id="' + p.id + '" title="' + p.name + ' ' + (p.code || '') + '" style="background:' + p.hex + '"></div>'; }
+      el.innerHTML = html;
+      var sws = el.querySelectorAll('.sw');
+      for (var j = 0; j < sws.length; j++) sws[j].addEventListener('click', onSwatchClick);
+    }
+    // #29 R12 上部バー下の糸色（ペン・消しゴムのすぐ隣）。押せる大きさのボタンで、選択中は ✓ と白い縁。
+    var qp = $('qt-palette');
+    if (qp) {
+      var qh = '';
+      for (var k = 0; k < CFG.PALETTE.length; k++) {
+        var c = CFG.PALETTE[k], nm = c.name + ' ' + (c.code || '');
+        qh += '<button type="button" class="sw qt-sw" data-id="' + c.id + '" title="' + nm + '" aria-label="糸色 ' + nm + '" aria-pressed="false" style="background:' + c.hex + ';--ck:' + checkColorFor(c.hex) + '"></button>';
+      }
+      qp.innerHTML = qh;
+      var qsw = qp.querySelectorAll('.sw');
+      for (var n = 0; n < qsw.length; n++) qsw[n].addEventListener('click', onSwatchClick);
+    }
   }
   // 地布（R9）: プリセット＋「自由な色」（カラーピッカー）。選んだ色は画面・チャート（印刷/PNG）・サムネに共通で効く。
   var FABRIC_CUSTOM = CFG.FABRIC_CUSTOM_ID || 'custom';
@@ -704,6 +738,40 @@
     setStatus(focusMode ? '全画面モード（Esc または F で戻る）' : '全画面を終了しました');
   }
   function toggleFocusMode() { setFocusMode(!focusMode); }
+
+  // #28 R12 画面が小さい時は上部リボンを自動で畳む（「▾ メニュー」でいつでも開ける）。
+  // ブラウザ拡大150%（1366×768の画面＝CSSビューポート911×512）でリボンが最初の画面をほぼ占め、
+  // ペン・消しゴム・糸色・キャンバスが画面の外へ押し出されていた（池田さんFB 2026-12-09）。
+  // 判定は起動時と、画面の大きさが区切りをまたいだ時（拡大・縮小した時）だけ。手で開け閉めした状態は次にまたぐまで尊重する。
+  // 自動で畳んだ場合だけ、画面が大きく戻った時に自動で開き直す（手で畳んだものは勝手に開かない）。
+  var RIBBON_AUTO_MQ = '(max-height: 600px), (max-width: 960px)';
+  var ribbonMq = null, ribbonAutoClosed = false;
+  function setRibbonCollapsed(c) {
+    var rb = $('ribbon'); if (!rb) return;
+    rb.classList.toggle('collapsed', !!c);
+    var b = $('btn-ribbon-toggle');
+    if (b) { b.setAttribute('aria-expanded', c ? 'false' : 'true'); b.classList.toggle('menu-collapsed', !!c); }
+  }
+  function applyRibbonAuto() {
+    if (!ribbonMq || !$('ribbon')) return;
+    var collapsed = $('ribbon').classList.contains('collapsed');
+    if (ribbonMq.matches) {
+      if (!collapsed) {
+        setRibbonCollapsed(true); ribbonAutoClosed = true;
+        setStatus('画面が小さいので上のメニューを畳みました（「▾ メニュー」で開きます）');
+      }
+    } else if (ribbonAutoClosed) {
+      setRibbonCollapsed(false); ribbonAutoClosed = false;
+    }
+  }
+  function initRibbonAuto() {
+    setRibbonCollapsed($('ribbon') ? $('ribbon').classList.contains('collapsed') : false);   // aria の初期値をそろえる
+    if (!window.matchMedia) return;
+    ribbonMq = window.matchMedia(RIBBON_AUTO_MQ);
+    applyRibbonAuto();
+    if (ribbonMq.addEventListener) ribbonMq.addEventListener('change', applyRibbonAuto);
+    else if (ribbonMq.addListener) ribbonMq.addListener(applyRibbonAuto);   // 古い Safari
+  }
 
   // #18(a) 下絵の大きさをスライダーで連続調整（world単位・zoom非依存）。「横N目相当」を数値表示。
   function underlayWidthCells() { var u = cur().underlay; if (!u) return 0; return (u.w * (u.scale || 1)) / zref(); }
@@ -960,6 +1028,9 @@
   function on(id, ev, fn) { var el = $(id); if (el) el.addEventListener(ev, fn); }
   function bindControls() {
     for (var i = 0; i < TOOLS.length; i++) (function (t) { on('tool-' + t, 'click', function () { setTool(t); }); })(TOOLS[i]);
+    // #28 R12 上部バー下のペン/消しゴム。切替は左パネルと同じ setTool（切替ロジックは新設しない）。
+    var qbs = document.querySelectorAll('.qt-btn[data-tool]');
+    for (var qi = 0; qi < qbs.length; qi++) qbs[qi].addEventListener('click', function () { setTool(this.getAttribute('data-tool')); });
     on('btn-undo', 'click', doUndo); on('btn-redo', 'click', doRedo);
     on('chk-oddsnap', 'change', function () { oddSnap = this.checked; });
     on('btn-zoom-in', 'click', function () { setZoom(zoom + 2); });
@@ -1015,7 +1086,11 @@
     on('btn-underlay-fit-h', 'click', function () { fitUnderlay(clampInput('underlay-fit-n', 1, 200), 'h'); });
     on('btn-clear-all', 'click', clearAll);
     // リボン格納・右パネル折りたたみ
-    on('btn-ribbon-toggle', 'click', function () { if ($('ribbon')) $('ribbon').classList.toggle('collapsed'); });
+    on('btn-ribbon-toggle', 'click', function () {
+      if (!$('ribbon')) return;
+      setRibbonCollapsed(!$('ribbon').classList.contains('collapsed'));
+      ribbonAutoClosed = false;   // 手で開け閉めした状態は、次に画面の大きさが区切りをまたぐまでそのまま
+    });
     on('btn-toggle-right', 'click', function () {
       if ($('ws')) $('ws').classList.toggle('right-collapsed');
       if ($('ws-right')) $('ws-right').classList.toggle('collapsed');
@@ -1152,7 +1227,11 @@
       isDirty: function () { return dirty; },
       currentLibId: function () { return currentLibId; },
       thumbDataURL: function () { return buildThumb(cur(), 64); },
-      saveJson: saveJson
+      saveJson: saveJson,
+      // #28 R12 テスト用: リボンの自動開閉の観測
+      ribbonCollapsed: function () { return !!($('ribbon') && $('ribbon').classList.contains('collapsed')); },
+      ribbonAutoClosed: function () { return ribbonAutoClosed; },
+      ribbonAutoQuery: function () { return RIBBON_AUTO_MQ; }
     };
   }
 
@@ -1166,6 +1245,7 @@
     setTool(tool); setActiveColor(activeColor); syncGridControls(); syncUnderlayControls();
     renderLibraryList(); dirty = false;   // #19 保存済み一覧を先に描く（メニューは閉じたまま）／起動直後は未編集扱い
     renderFull(); setStatus('準備完了（すべて仮値・実測後に差し替え）');
+    initRibbonAuto();   // #28 R12 画面が小さければ上部リボンを畳む（畳んだ旨はステータスに出る）
     exposeTestApi();
   }
 

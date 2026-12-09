@@ -6,14 +6,14 @@
 <title>こぎんトレース台エディタ（T0.5・仮）</title>
 <!-- ?v= はキャッシュバスター。GitHub Pages はJS/CSSをブラウザにキャッシュさせるため、
      更新を出したのに古いままの画面が出る事故（2026-08-06 R7）を防ぐ。改修のたびに上げる。 -->
-<link rel="stylesheet" href="css/editor.css?v=r11">
+<link rel="stylesheet" href="css/editor.css?v=r12">
 </head>
 <body>
 
 <header class="ed-header">
   <h1>こぎんトレース台エディタ</h1>
   <span class="ed-tag">T0.5・仮値</span>
-  <button class="btn-ghost" id="btn-ribbon-toggle" title="上部メニューを格納/展開">▾ メニュー</button>
+  <button class="btn-ghost" id="btn-ribbon-toggle" title="上部メニューを格納/展開（画面が小さい時は自動で畳みます）" aria-controls="ribbon" aria-expanded="true">▾ メニュー</button>
   <a class="btn-ghost" id="btn-help" href="help.html" target="_blank" rel="noopener" title="使い方ページを新しいタブで開く">？ 使い方</a>
   <span class="spacer"></span>
   <span class="ed-note" id="autosave-status">—</span>
@@ -193,6 +193,20 @@
       <button class="btn-ghost" id="btn-focus-toggle" title="キャンバスだけの全画面表示（F キー・Esc で戻る）">⛶ 全画面</button>
       <button class="btn-ghost" id="btn-toggle-right" title="右パネルの表示/格納">⚙ 設定パネル</button>
     </div>
+    <!-- #28/#29 R12 よく使う道具と糸色（池田さんFB 2026-12-09「拡大するとペンと消しゴムがいなくなる」「色が下の方にいる」）。
+         上部バー（ツールの select）のすぐ下＝全画面でも通常でも同じ場所に、ペン・消しゴム・糸色を並べる。
+         方眼の上には浮かせない（#20 の裁定＝方眼を新たに覆わない）。押せる大きさは高さ44px。
+         状態は左パネルのボタン・ツールの select・左の糸色と常に一致（setTool / setActiveColor が全部そろえる）。 -->
+    <div class="quick-bar" id="quick-bar" role="toolbar" aria-label="ペン・消しゴム・糸色">
+      <div class="qt-tools">
+        <button type="button" class="qt-btn" id="qt-pen" data-tool="pen" aria-pressed="false" title="ペン（塗り）［P］"><span class="ico">✏</span>ペン</button>
+        <button type="button" class="qt-btn" id="qt-eraser" data-tool="eraser" aria-pressed="false" title="消しゴム［E］"><span class="ico">⌫</span>消しゴム</button>
+      </div>
+      <div class="qt-colors">
+        <span class="tp-lbl">糸色</span>
+        <div class="qt-palette" id="qt-palette"></div>
+      </div>
+    </div>
     <div class="canvas-wrap" id="canvas-wrap">
       <svg id="trace-svg" width="100" height="100" viewBox="0 0 100 100"></svg>
     </div>
@@ -279,15 +293,15 @@
   </div>
 </div>
 
-<script src="js/image-loader.js?v=r11"></script>
-<script src="js/sample.js?v=r11"></script>
-<script src="js/trace-config.js?v=r11"></script>
-<script src="js/trace-state.js?v=r11"></script>
-<script src="js/trace-library.js?v=r11"></script>
-<script src="js/trace-validate.js?v=r11"></script>
-<script src="js/trace-render.js?v=r11"></script>
-<script src="js/trace-chart.js?v=r11"></script>
-<script src="js/trace-paper.js?v=r11"></script>
-<script src="js/trace-app.js?v=r11"></script>
+<script src="js/image-loader.js?v=r12"></script>
+<script src="js/sample.js?v=r12"></script>
+<script src="js/trace-config.js?v=r12"></script>
+<script src="js/trace-state.js?v=r12"></script>
+<script src="js/trace-library.js?v=r12"></script>
+<script src="js/trace-validate.js?v=r12"></script>
+<script src="js/trace-render.js?v=r12"></script>
+<script src="js/trace-chart.js?v=r12"></script>
+<script src="js/trace-paper.js?v=r12"></script>
+<script src="js/trace-app.js?v=r12"></script>
 </body>
 </html>

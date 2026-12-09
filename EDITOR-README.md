@@ -1,6 +1,6 @@
 # こぎんトレース台エディタ T0.5（editor.html）
 
-> 作成: 2026-07-22 ／ T0.5改修: 2026-07-23 ／ T0.5.1（デザインツール型操作）: 2026-07-23 ／ T0.5.2（R3下絵）: 2026-07-24 ／ T0.5.3（R4全画面・下絵精密）: 2026-07-24 ／ T0.5.4（R5ブラウザ内保存 #19）: 2026-07-30 ／ T0.5.5（R6全画面中のツール切替 #20）: 2026-07-31 ／ スコープ: 「デジタルトレース台」
+> 作成: 2026-07-22 ／ T0.5改修: 2026-07-23 ／ T0.5.1（デザインツール型操作）: 2026-07-23 ／ T0.5.2（R3下絵）: 2026-07-24 ／ T0.5.3（R4全画面・下絵精密）: 2026-07-24 ／ T0.5.4（R5ブラウザ内保存 #19）: 2026-07-30 ／ T0.5.5（R6全画面中のツール切替 #20）: 2026-07-31 ／ R12（#28/#29 拡大しても道具と糸色が最初の画面に）: 2026-12-09 ／ スコープ: 「デジタルトレース台」
 > 実装スペック正本: `ops/notes/kogin-editor-t0-spec-2026-07-22.md`（夢波リポ側）／ 改修方針: `FEEDBACK.md`
 > ※ 既存 `index.html`（画像→こぎん変換MVP）とは**独立の別ページ**。README.md・既存jsは不変。
 
@@ -85,6 +85,24 @@
 - **ショートカットを殺さない**: 選択後に `blur()`。入力欄フォーカス中は `onKey` が無効化されるため、フォーカスを残すと P/E/F/Esc・Space が死ぬ。
 - **タップ領域**: `min-height:40px` / `min-width:132px`（select 共通の `width:100%` を `width:auto` で上書き）。
 - 不変: `floatMax=7`・break層・world単位下絵ジオメトリ・全画面(#17)・保存(#19)・**ショートカット全種（P/D/E/R/M/U/B・F・Esc・H・Ctrl+Z/Y）**。
+
+## R12 改修サマリー（#28/#29・拡大しても道具と糸色が最初の画面に）
+
+> 池田さん（現場・目が悪く画面を大きくして使う）FB 2026-12-09「大きくするとペンと消しゴムがいなくなる」「色が下の方にいる。もうちょっと上に」。
+> 詳細と前後の実測は FEEDBACK.md 第16章。データモデル（cells/breaks/floatMax=7）・キャンバス寸法計算・ショートカットは不変。
+
+- **上部バーのすぐ下に「ペン／消しゴム／糸色」の列（`#quick-bar`）**: ツールの select（#20）の真下＝**全画面でも通常でも同じ場所**。
+  方眼の上には浮かせない（`position:static`・#20 の裁定どおり方眼を覆わない）。ボタンと色見本は**高さ44px**、選択中は
+  塗り＋白い縁（道具）／白い縁＋✓（糸色・明るい色には濃い✓）。
+- **状態は1か所でそろえる**: 切替は既存の `setTool`／`setActiveColor` を呼ぶだけ。`setTool` が左パネル・select・上の列を、
+  `setActiveColor` が左右の `.sw`（上の列の見本も `.sw`）をまとめて更新＝キー（P/E）・左パネル・select・スポイトのどれで変えても一致。
+  ラン選択中に色を押すと再着色（左パネルと同じふるまい）。
+- **画面が小さい時は上部リボンを自動で畳む**: `matchMedia('(max-height: 600px), (max-width: 960px)')`。判定は起動時と区切りをまたいだ時だけ
+  （手で開け閉めした状態は次にまたぐまで尊重・自動で畳んだものだけ大きく戻すと開き直す）。畳んでいる間は「▾ メニュー」を強調し、
+  押せば開く（`aria-expanded` 追従）。1366×768 の画面で 100% は開いたまま、150%/200% は畳む。
+- **全画面の板の高さ**: 決め打ちの `max-height: calc(100vh - 84px)` をやめ、`.ws-canvas` を縦の flex にして「画面の高さ − 上の2段」を板に渡す
+  （旧版は全画面でも 15px ほどページがはみ出してスクロールしていた）。通常表示の `max-height` は従来どおり。
+- キャッシュよけ `?v=r12`。
 
 ## 開き方
 
@@ -175,10 +193,17 @@ node test/gen-editor-smoke.cjs      # → test/trace-editor-smoke.html を生成
   --window-size=1400,1000 --user-data-dir=%TEMP%\kogin-trace-chrome --virtual-time-budget=8000 ^
   --dump-dom "file:///C:/dev/kogin-image-gen/test/trace-harness.html"
 # 出力DOMの <div id="trace-harness-result"> の RESULT:{...} で "ok":true を確認
+# ★ --user-data-dir はプローブごとに新しいフォルダにする（前の実行の自動保存が残ると、confirm をモックしない
+#   trace-harness.html が起動時の「前回の続きを開きますか？」で止まって返ってこない・R12で確認）
 #   trace-harness.html        機能ハーネス（ペン/斜線/矩形/チャート/roundtrip＋break E2E）
 #   trace-ui-path-probe.html  範囲操作の導線（T0.5=disabled表示＋ガイド提示・alertゼロ／20チェック）
-#   trace-editor-smoke.html   実editor.html DOMを生成して駆動（レイアウト/切れ目/消し/全消し＋操作コア＋下絵ズーム一体化/表示トグル/D&D/マス目UI＋全画面(#17)/下絵スライダー(#18a)/下絵矢印(#18b)＋ブラウザ内保存(#19)＋ツール切替select(#20)＋用紙=A4モード(R10)＋印刷倍率/A4いっぱい(R11)・196チェック）
-#   trace-focus-css-probe.html 全画面モードのCSS実効を getComputedStyle で検証（本物の editor.css を読込・display:none/1カラム化＋#20 selectの表示/実効スタイル・22チェック）
+#   trace-editor-smoke.html   実editor.html DOMを生成して駆動（レイアウト/切れ目/消し/全消し＋操作コア＋下絵ズーム一体化/表示トグル/D&D/マス目UI＋全画面(#17)/下絵スライダー(#18a)/下絵矢印(#18b)＋ブラウザ内保存(#19)＋ツール切替select(#20)＋用紙=A4モード(R10)＋印刷倍率/A4いっぱい(R11)＋上部バー下のペン/消しゴム/糸色・状態一致・リボン開閉(R12)・223チェック）
+#   trace-focus-css-probe.html 全画面モードのCSS実効を getComputedStyle で検証（本物の editor.css を読込・display:none/1カラム化＋#20 selectの表示/実効スタイル＋R12 ペン/消しゴム/糸色の44px・選択中の縁/✓・浮かせない・全画面の板の高さ・34チェック）
+#   trace-firstview-probe.html R12 最初の画面（スクロールなし）の実測。本物の editor.html を iframe で 1366×768/911×512/683×384（＝拡大100/150/200%）
+#                             ＋参考1093×614（125%）に開き、通常/全画面でペン・消しゴム・糸色6色・キャンバスの getBoundingClientRect と
+#                             elementFromPoint（覆われていない）を測る＋全画面の中でペン→消しゴム→色を実クリックして状態一致を確認。
+#                             ★ --allow-file-access-from-files が必要。--dump-dom（仮想時間）では最後のリサイズ節（拡大を後から変えた時の
+#                             リボン自動開閉）が "skipped" になる＝実時間のブラウザで開けば判定される
 #   trace-library-css-probe.html 保存メニュー（モーダル）のCSS実効を検証（display flex/none・チャートより前面・サムネ64px角・16チェック）
 #   trace-print-probe.html    印刷（R7/R8）の実出力プローブ。--dump-dom で自己検証（既定カラー9/白黒9チェック）、
 #                             --print-to-pdf で実PDFを出して目視。?mono=1 で白黒（実チェックボックス操作）・
@@ -224,6 +249,7 @@ test/trace-ui-path-probe.html  範囲操作の導線プローブ（T0.5導線・
 test/gen-editor-smoke.cjs      実editor.html→スモークHTML生成器
 test/trace-editor-smoke.html   生成物（実DOMスモーク・140チェック／操作コア＋下絵ズーム一体化/表示/D&D/マス目/全画面/下絵精密操作＋ブラウザ内保存46＋ツール切替select16）
 test/trace-focus-css-probe.html 全画面モードのCSS実効プローブ（editor.css読込・getComputedStyle・21チェック）
+test/trace-firstview-probe.html R12 最初の画面プローブ（実 editor.html を iframe で3サイズ×通常/全画面・要 --allow-file-access-from-files）
 test/trace-library-css-probe.html 保存メニューのCSS実効プローブ（editor.css読込・16チェック）
 ```
 

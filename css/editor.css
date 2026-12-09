@@ -70,7 +70,12 @@ body.focus-mode .ws-left,
 body.focus-mode .ws-right { display: none !important; }
 body.focus-mode .ws { grid-template-columns: 1fr; padding: 6px; gap: 0; }
 body.focus-mode .ws-canvas { border-radius: 0; }
-body.focus-mode .canvas-wrap { max-height: calc(100vh - 84px); }
+/* R12 #28: 全画面はキャンバス欄を画面の高さちょうどにして、上のバー（ツール・ペン/消しゴム/糸色）を除いた残りを
+   方眼の板が使う（旧 max-height: calc(100vh - 84px) は上のバーの高さを決め打ちしていたため、
+   バーが2段になると板が画面の下にはみ出してページがスクロールした）。 */
+body.focus-mode .ws { height: 100vh; align-items: stretch; }
+body.focus-mode .ws-canvas { display: flex; flex-direction: column; min-height: 0; }
+body.focus-mode .canvas-wrap { flex: 1 1 auto; min-height: 0; max-height: none; }
 .btn-ghost.active-focus { border-color: var(--accent); color: var(--text); }
 
 /* ---- ツール選択（#20）: キャンバス上部バーの「ツール:」表示を選択UIに置き換え ---- */
@@ -88,6 +93,40 @@ body.focus-mode .canvas-wrap { max-height: calc(100vh - 84px); }
 }
 #tool-picker:hover { filter: brightness(1.1); }
 #tool-picker:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
+
+/* ---- よく使う道具と糸色（#28/#29・R12）: 上部バーのすぐ下・全画面でも通常でも同じ場所 ---- */
+/* 方眼の上には浮かせない（position は static のまま＝#20 の「方眼を新たに覆わない」）。
+   目の悪い人がブラウザを拡大して指でも押せるよう、ボタンと色の見本は高さ44px・選択中は白い縁＋塗り/✓で一目で分かる。 */
+.quick-bar { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 14px; margin-bottom: 6px; }
+.qt-tools, .qt-colors { display: flex; align-items: center; gap: 8px; }
+.qt-colors .tp-lbl { font-size: 12px; color: var(--text-dim); }
+.qt-btn {
+  display: inline-flex; align-items: center; gap: 6px;
+  min-height: 44px; padding: 6px 14px;
+  font-size: 14px; font-weight: 700; color: var(--text);
+  background: var(--panel-2); border: 2px solid var(--line); border-radius: 9px;
+  cursor: pointer; touch-action: manipulation;
+}
+.qt-btn .ico { font-size: 16px; color: var(--text-dim); }
+.qt-btn:hover { border-color: var(--accent); }
+.qt-btn.active { background: var(--accent); color: #06232b; border-color: #fff; box-shadow: 0 0 0 2px var(--accent); }
+.qt-btn.active .ico { color: #06232b; }
+.qt-btn:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+.qt-palette { display: flex; align-items: center; gap: 8px; }
+/* 左パネルと同じ .sw（setActiveColor が両方の active をそろえる）。ここだけ固定の大きさ・ボタン化・✓表示に上書き。 */
+.quick-bar .qt-sw {
+  width: 44px; height: 44px; aspect-ratio: auto; padding: 0; margin: 0;
+  display: inline-flex; align-items: center; justify-content: center;
+  border: 2px solid rgba(255,255,255,.22); border-radius: 9px;
+  cursor: pointer; touch-action: manipulation;
+  font-size: 24px; font-weight: 900; line-height: 1; color: var(--ck, #fff);
+}
+.quick-bar .qt-sw:hover { border-color: var(--accent); }
+.quick-bar .qt-sw.active { border: 3px solid #fff; box-shadow: 0 0 0 3px var(--accent); }
+.quick-bar .qt-sw.active::after { content: '✓'; text-shadow: 0 0 3px rgba(0,0,0,.35); }
+.quick-bar .qt-sw:focus-visible { outline: 2px solid #fff; outline-offset: 4px; }
+/* リボンを畳んでいる間は「▾ メニュー」を目立たせる（自動で畳んだ時も、ここを押せば開くと分かるように） */
+#btn-ribbon-toggle.menu-collapsed { border-color: var(--accent); color: var(--text); }
 
 /* ---- パネル共通 ---- */
 .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; margin-bottom: 10px; }

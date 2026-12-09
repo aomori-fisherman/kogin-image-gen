@@ -280,6 +280,80 @@ function runSmoke() {
     key('Escape'); checks.s20_focus_off = TraceApp.focusMode() === false && $('tool-picker').value === 'pen';
     TraceApp.reset(12, 4);
 
+    // ===== #28/#29 R12 上部バー下のペン・消しゴム・糸色（全画面/通常で同じ場所・状態は左パネル/select/左の糸色と一致） =====
+    // ここはロジック（状態の一致・実際に塗れる/消せる）を見る。「最初の画面に入るか」の実寸は trace-firstview-probe.html、
+    // 見た目（44px・選択中の縁/✓・方眼に重ねない）は trace-focus-css-probe.html で本物の CSS を読んで測る。
+    var ac28 = TraceApp.activeColorId();
+    TraceApp.reset(12, 4); TraceApp.setTool('pen'); TraceApp.setActiveColor('w01');
+    var qb = $('quick-bar');
+    function qtLit(t) { var b = $('qt-' + t); return !!b && b.classList.contains('active') && b.getAttribute('aria-pressed') === 'true'; }
+    function qtSw(cid) { return $('qt-palette').querySelector('.sw[data-id="' + cid + '"]'); }
+    function swOnly(boxId, cid) {
+      var s = $(boxId).querySelectorAll('.sw'), n = 0, hit = false;
+      for (var si = 0; si < s.length; si++) if (s[si].classList.contains('active')) { n++; if (s[si].getAttribute('data-id') === cid) hit = true; }
+      return n === 1 && hit;
+    }
+    function clickEl(el) { el.dispatchEvent(new MouseEvent('click', { bubbles: true })); }
+    checks.s28_quickbar_exists = !!qb && !!$('qt-pen') && !!$('qt-eraser') && !!$('qt-palette');
+    checks.s28_quickbar_in_canvas_panel = !!document.querySelector('.ws-canvas #quick-bar') && !$('trace-svg').contains(qb);
+    // 並び: ツールの select のバー → ペン/消しゴム/糸色 → 方眼（方眼の上に浮かせず、方眼より上に置く）
+    checks.s28_quickbar_order = !!(document.querySelector('.canvas-toolbar').compareDocumentPosition(qb) & Node.DOCUMENT_POSITION_FOLLOWING) &&
+      !!(qb.compareDocumentPosition($('canvas-wrap')) & Node.DOCUMENT_POSITION_FOLLOWING);
+    checks.s28_initial_pen_lit = qtLit('pen') && !qtLit('eraser');
+    click('qt-eraser');
+    checks.s28_click_eraser = TraceApp.getTool() === 'eraser' && $('tool-picker').value === 'eraser' &&
+      $('tool-eraser').classList.contains('active') && !$('tool-pen').classList.contains('active') && qtLit('eraser') && !qtLit('pen');
+    click('qt-pen');
+    checks.s28_click_pen = TraceApp.getTool() === 'pen' && $('tool-picker').value === 'pen' &&
+      $('tool-pen').classList.contains('active') && !$('tool-eraser').classList.contains('active') && qtLit('pen') && !qtLit('eraser');
+    key('e'); checks.s28_follow_key_e = qtLit('eraser') && !qtLit('pen');              // キーボードで切り替えても追従
+    click('tool-pen'); checks.s28_follow_left_btn = qtLit('pen') && !qtLit('eraser');   // 左パネルで切り替えても追従
+    pick('diag'); checks.s28_other_tool_unlit = !qtLit('pen') && !qtLit('eraser') && $('tool-diag').classList.contains('active');
+    click('qt-pen');
+    md(0, 0); mm(3, 0); mu(3, 0);                                                        // ここから押したペンで4目塗れる
+    checks.s28_paint_after_qt = TraceApp.cellCount() === 4;
+    click('qt-eraser'); md(2, 0); mm(3, 0); mu(3, 0);                                    // ここから押した消しゴムで2目消える
+    checks.s28_erase_after_qt = TraceApp.cellCount() === 2;
+    click('qt-pen');
+    var qsws = $('qt-palette').querySelectorAll('.sw');
+    checks.s29_qt_palette_all = qsws.length === TRACE_CONFIG.PALETTE.length && qsws[0].tagName === 'BUTTON' &&
+      qsws[0].getAttribute('data-id') === TRACE_CONFIG.PALETTE[0].id;
+    checks.s29_initial_color_lit = swOnly('qt-palette', 'w01') && qtSw('w01').getAttribute('aria-pressed') === 'true';
+    clickEl(qtSw('y01'));
+    checks.s29_qt_pick_color = TraceApp.activeColorId() === 'y01' && swOnly('qt-palette', 'y01') && swOnly('palette', 'y01') &&
+      qtSw('y01').getAttribute('aria-pressed') === 'true' && qtSw('w01').getAttribute('aria-pressed') === 'false' &&
+      /山吹/.test($('active-color').textContent);                                       // 左パネルの「選択中:」表示も追従
+    md(5, 1); mu(5, 1);
+    checks.s29_paint_with_qt_color = TraceApp.cellAt(5, 1) === 'y01';
+    clickEl($('palette').querySelector('.sw[data-id="b01"]'));                           // 左パネルで選んでも上が追従
+    checks.s29_follow_left_palette = swOnly('qt-palette', 'b01') && qtSw('b01').getAttribute('aria-pressed') === 'true';
+    mdAlt(5, 1);                                                                         // スポイト（Alt+クリック）でも追従
+    checks.s29_follow_eyedropper = TraceApp.activeColorId() === 'y01' && swOnly('qt-palette', 'y01') && swOnly('palette', 'y01');
+    TraceApp.setTool('select'); md(0, 0);                                                // ラン選択中は再着色（左パネルと同じふるまい）
+    clickEl(qtSw('r01'));
+    checks.s29_recolor_in_select = TraceApp.cellAt(0, 0) === 'r01' && TraceApp.cellAt(1, 0) === 'r01' && TraceApp.activeColorId() === 'y01';
+    // 全画面の中でも同じ要素・同じ操作（ペン→消しゴム→色）
+    click('qt-pen'); key('f');
+    checks.s28_focus_on = TraceApp.focusMode() === true && document.body.contains(qb);
+    click('qt-eraser');
+    checks.s28_focus_eraser = TraceApp.getTool() === 'eraser' && $('tool-picker').value === 'eraser' && qtLit('eraser') && $('tool-eraser').classList.contains('active');
+    click('qt-pen');
+    checks.s28_focus_pen = TraceApp.getTool() === 'pen' && $('tool-picker').value === 'pen' && qtLit('pen') && $('tool-pen').classList.contains('active');
+    clickEl(qtSw('g01'));
+    checks.s29_focus_color = TraceApp.activeColorId() === 'g01' && swOnly('palette', 'g01') && swOnly('qt-palette', 'g01');
+    checks.s28_focus_still_on = TraceApp.focusMode() === true;                           // 押しても全画面は抜けない
+    key('Escape');
+    checks.s28_focus_off = TraceApp.focusMode() === false && qtLit('pen') && swOnly('qt-palette', 'g01');
+    // 「▾ メニュー」で開け閉めでき、aria-expanded が追従（画面の大きさでの自動開閉は trace-firstview-probe で実寸検証）
+    var rb0 = TraceApp.ribbonCollapsed();
+    click('btn-ribbon-toggle');
+    checks.s28_ribbon_toggle = TraceApp.ribbonCollapsed() === !rb0 && $('btn-ribbon-toggle').getAttribute('aria-expanded') === (rb0 ? 'true' : 'false');
+    click('btn-ribbon-toggle');
+    checks.s28_ribbon_toggle_back = TraceApp.ribbonCollapsed() === rb0 && $('btn-ribbon-toggle').getAttribute('aria-expanded') === (rb0 ? 'false' : 'true') &&
+      TraceApp.ribbonAutoClosed() === false;
+    checks.s28_ribbon_query = TraceApp.ribbonAutoQuery().indexOf('max-height: 600px') >= 0 && TraceApp.ribbonAutoQuery().indexOf('max-width: 960px') >= 0;   // ドライバはテンプレート文字列＝バックスラッシュ入りの正規表現は使わない（エスケープが消える）
+    TraceApp.reset(12, 4); TraceApp.setTool('pen'); TraceApp.setActiveColor(ac28);        // 後続のテストに状態を持ち越さない
+
     // ===== #18(a) 下絵の大きさスライダー（R4・world単位・中心保持・zoom非依存） =====
     TraceApp.reset(40, 30); TraceApp.zoomReset100(); TraceApp.setUnderlayTest(200, 120, 1);
     checks.s18a_slider_exists = !!$('underlay-scale');

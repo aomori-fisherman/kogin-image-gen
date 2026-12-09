@@ -23,7 +23,20 @@
       <span class="spacer"></span>
       <button class="btn-ghost" id="btn-focus-toggle">⛶ 全画面</button>
     </div>
-    <div class="canvas-wrap">canvas</div>
+    <!-- #28/#29 R12 上部バーのすぐ下のペン・消しゴム・糸色（全画面でも残る・方眼の上に浮かせない） -->
+    <div class="quick-bar" id="quick-bar">
+      <div class="qt-tools">
+        <button class="qt-btn active" id="qt-pen" data-tool="pen" aria-pressed="true"><span class="ico">✏</span>ペン</button>
+        <button class="qt-btn" id="qt-eraser" data-tool="eraser" aria-pressed="false"><span class="ico">⌫</span>消しゴム</button>
+      </div>
+      <div class="qt-colors"><span class="tp-lbl">糸色</span>
+        <div class="qt-palette" id="qt-palette">
+          <button class="sw qt-sw active" id="sw-on" data-id="r01" aria-pressed="true" style="background:#B7282E;--ck:#fff"></button>
+          <button class="sw qt-sw" id="sw-off" data-id="b01" aria-pressed="false" style="background:#7FAFD4;--ck:#111"></button>
+        </div>
+      </div>
+    </div>
+    <div class="canvas-wrap" id="cw">canvas</div>
   </main>
   <aside class="ws-right">right</aside>
 </div>
@@ -46,6 +59,17 @@ function run() {
     // #20 ツール選択は通常モードから見えている（全画面でも同じ場所＝覚え直し不要）
     checks.normal_toolbar_shown = disp('.canvas-toolbar') !== 'none';
     checks.normal_tool_select_shown = disp('#tool-picker') !== 'none';
+    // #28/#29 R12 上部バー下のペン・消しゴム・糸色: 通常から見えている／指で押せる大きさ／選択中が一目で分かる
+    checks.normal_quickbar_shown = disp('#quick-bar') !== 'none';
+    var qOn = getComputedStyle(document.getElementById('qt-pen')), qOff = getComputedStyle(document.getElementById('qt-eraser'));
+    checks.qt_btn_tap = parseFloat(qOn.minHeight) >= 40 && document.getElementById('qt-eraser').getBoundingClientRect().height >= 40;
+    checks.qt_btn_active_distinct = qOn.backgroundColor !== qOff.backgroundColor && qOn.borderTopColor !== qOff.borderTopColor;
+    var swOn = document.getElementById('sw-on'), swOff = document.getElementById('sw-off');
+    var swOnS = getComputedStyle(swOn), swOffS = getComputedStyle(swOff);
+    checks.qt_sw_tap = swOn.getBoundingClientRect().height >= 40 && swOff.getBoundingClientRect().height >= 40 && swOff.getBoundingClientRect().width >= 40;
+    checks.qt_sw_active_border = parseFloat(swOnS.borderTopWidth) >= 3 && swOnS.borderTopColor !== swOffS.borderTopColor && swOnS.boxShadow !== 'none';
+    checks.qt_sw_active_check = /✓/.test(getComputedStyle(swOn, '::after').content) && !/✓/.test(getComputedStyle(swOff, '::after').content);
+    checks.normal_canvas_wrap_maxh_kept = getComputedStyle(document.getElementById('cw')).maxHeight !== 'none';   // 通常表示の板の高さ上限は従来どおり
     // 全画面時: focus-mode でヘッダ・リボン・左右パネルが display:none、.ws は1カラム
     document.body.classList.add('focus-mode');
     checks.focus_header_hidden = disp('.ed-header') === 'none';
@@ -66,11 +90,20 @@ function run() {
     checks.focus_no_new_overlay = over === 0;
     var wrapS = getComputedStyle(document.querySelector('.canvas-wrap'));
     checks.focus_canvas_wrap_shown = wrapS.display !== 'none';
+    // #28 R12 全画面でもペン・消しゴム・糸色が残り、浮かせない（流れの中＝方眼を覆わない）
+    checks.focus_quickbar_shown = disp('#quick-bar') !== 'none' && disp('#qt-pen') !== 'none' && disp('#qt-eraser') !== 'none' && disp('#qt-palette') !== 'none';
+    checks.focus_quickbar_in_flow = getComputedStyle(document.getElementById('quick-bar')).position === 'static' &&
+      getComputedStyle(document.getElementById('qt-pen')).position === 'static' && getComputedStyle(swOn).position === 'static';
+    // 全画面の板は「画面の高さ − 上のバー」を使う（決め打ちの max-height をやめた＝バーが2段でも画面の下にはみ出さない）
+    checks.focus_canvas_fills_rest = wrapS.maxHeight === 'none' && parseFloat(wrapS.flexGrow) >= 1 &&
+      getComputedStyle(document.querySelector('.ws-canvas')).flexDirection === 'column';
     // 解除で元に戻る
     document.body.classList.remove('focus-mode');
     checks.restore_ribbon_shown = disp('.ribbon') !== 'none';
     checks.restore_ws_3col = cols('.ws') === 3;
     checks.restore_tool_select_shown = disp('#tool-picker') !== 'none';   // #20 解除後も同じ場所に残る
+    checks.restore_quickbar_shown = disp('#quick-bar') !== 'none';           // #28 解除後も同じ場所に残る
+    checks.restore_canvas_wrap_maxh = getComputedStyle(document.getElementById('cw')).maxHeight !== 'none';
     var ok = Object.keys(checks).every(function (k) { return checks[k]; });
     done({ ok: ok, checks: checks });
   } catch (e) { done({ ok: false, error: (e && e.message) || String(e) }); }

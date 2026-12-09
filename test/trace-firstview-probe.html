@@ -1,0 +1,217 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<!-- R12 #28/#29 「最初の画面（スクロールなし）」プローブ。
+     池田さんFB（2026-12-09）「大きくするとペンと消しゴムがいなくなる」「色が下の方にいる」の実測用。
+     本物の editor.html（本物の CSS/JS）を iframe で開き、1366×768 の画面でブラウザ拡大 100%/150%/200% にした時と
+     同じ CSS ビューポート（1366×768 / 911×512 / 683×384）で、通常表示と全画面（F）の両方について
+     ペン・消しゴム・糸色パレット（6色すべて）・キャンバスの getBoundingClientRect を測る。
+     「見えて押せる」＝要素がビューポートに丸ごと入る かつ 中心点の elementFromPoint がその要素（＝何にも覆われていない）。
+     全画面の中では、見えているペン→消しゴム→色を実際にクリックして、ツール・色の状態が
+     左パネル／キャンバス上部バー／ツールの select の間で一致することも確かめる。
+     ※ file:// の iframe の中身に触るため、Chrome は --allow-file-access-from-files を付けて起動する:
+       chrome --headless=new --allow-file-access-from-files --window-size=1400,1000 --virtual-time-budget=20000 ^
+         --dump-dom "file:///C:/dev/kogin-image-gen/test/trace-firstview-probe.html"
+       → <div id="trace-harness-result"> の RESULT:{...} で "ok":true を確認（detail に実測値）。
+     ※ 最後の「開いた後でブラウザ拡大を変えた時のリボン自動開閉」（resize_ribbon_auto）は、iframe の大きさを変えて
+       media query の change イベントを待つ。--virtual-time-budget の --dump-dom では iframe の描画コマが回らず
+       イベントが届かないため、その環境では RESULT の "skipped" に入る（失敗ではない）。
+       実時間のブラウザ（普通に開く／実時間で動かす自動ブラウザ）で開けば resize_ribbon_auto まで判定される。 -->
+<style>body { margin: 0; background: #000; } iframe { border: 0; display: block; margin: 0 0 8px; }</style>
+</head>
+<body>
+<div id="frames"></div>
+<div id="trace-harness-result">PENDING</div>
+<script>
+(function () {
+  var SIZES = [
+    { w: 1366, h: 768, label: '100%' },
+    { w: 911,  h: 512, label: '150%' },
+    { w: 683,  h: 384, label: '200%' },
+    { w: 1093, h: 614, label: '125%' }   // 参考（依頼の3サイズの外。リボンを畳まない側の境目の確認）
+  ];
+  // 同じ役割の要素の候補（先頭＝R12 のキャンバス上部バー／後ろ＝従来の左パネル）。どれか1つが見えて押せればよい。
+  var CANDS = {
+    pen:     ['qt-pen', 'tool-pen'],
+    eraser:  ['qt-eraser', 'tool-eraser'],
+    palette: ['qt-palette', 'palette'],
+    select:  ['tool-picker']
+  };
+  var MIN_CANVAS_PX = 80;   // キャンバスが最初の画面に「少なくとも」これだけ見えていること（縦px）
+  var out = document.getElementById('trace-harness-result');
+  var detail = {}, checks = {};
+
+  function r1(v) { return Math.round(v * 10) / 10; }
+  function wait(ms) { return new Promise(function (res) { setTimeout(res, ms); }); }
+  // iframe のビューポートを変えた後は、描画の1コマ（media query の評価と change イベント）が回るのを待つ
+  // （画面外の iframe は Chrome が描画を止めるため、iframe は1枚ずつ画面の左上に置く＝loadFrame が前の iframe を外す。念のため時間切れでも進む）
+  function frames(win, n) {
+    var p = new Promise(function (res) { (function step(k) { if (k <= 0) { res(true); return; } win.requestAnimationFrame(function () { step(k - 1); }); })(n); });
+    return Promise.race([p, wait(1500).then(function () { return false; })]);
+  }
+  // 戻り値: 描画コマが回ったか。--virtual-time-budget の --dump-dom では iframe の描画コマが回らず
+  // media query の change イベントも届かない（2026-12-09 実測）＝その環境ではリサイズ節を skipped にする。
+  async function resizeTo(f, w, h) { f.width = w; f.height = h; f.style.width = w + 'px'; f.style.height = h + 'px'; void f.contentWindow.innerWidth; var ran = await frames(f.contentWindow, 3); await wait(100); return ran; }
+
+  function measureEl(doc, el, vw, vh) {
+    if (!el) return null;
+    var r = el.getBoundingClientRect();
+    var shown = r.width > 0 && r.height > 0;
+    var inView = shown && r.top >= 0 && r.left >= 0 && r.bottom <= vh + 0.5 && r.right <= vw + 0.5;
+    var hit = false;
+    if (inView) {
+      var p = doc.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+      hit = !!p && (p === el || el.contains(p));
+    }
+    return { top: r1(r.top), left: r1(r.left), bottom: r1(r.bottom), right: r1(r.right), h: r1(r.height), shown: shown, inView: inView, hit: hit };
+  }
+  // パレットは「枠」だけでなく 6色の見本それぞれが丸ごと見えて押せること
+  function measurePalette(doc, id, vw, vh) {
+    var box = doc.getElementById(id); if (!box) return null;
+    var m = measureEl(doc, box, vw, vh);
+    var sws = box.querySelectorAll('.sw'), allIn = sws.length > 0, minH = 1e9;
+    for (var i = 0; i < sws.length; i++) {
+      var s = measureEl(doc, sws[i], vw, vh);
+      if (!(s.inView && s.hit)) allIn = false;
+      if (s.h < minH) minH = s.h;
+    }
+    m.swatches = sws.length; m.allSwatchesInViewAndHit = allIn; m.swatchMinH = sws.length ? minH : 0;
+    return m;
+  }
+  function measureAll(win, vw, vh) {
+    var doc = win.document, res = {}, best = {};
+    for (var k in CANDS) {
+      res[k] = {};
+      for (var i = 0; i < CANDS[k].length; i++) {
+        var id = CANDS[k][i];
+        var m = (k === 'palette') ? measurePalette(doc, id, vw, vh) : measureEl(doc, doc.getElementById(id), vw, vh);
+        if (!m) continue;
+        res[k][id] = m;
+        var good = (k === 'palette') ? (m.inView && m.allSwatchesInViewAndHit) : (m.inView && m.hit);
+        if (good && !best[k]) best[k] = id;
+      }
+    }
+    var wrap = doc.getElementById('canvas-wrap'), wr = wrap.getBoundingClientRect();
+    var visH = Math.max(0, Math.min(wr.bottom, vh) - Math.max(wr.top, 0));
+    var visW = Math.max(0, Math.min(wr.right, vw) - Math.max(wr.left, 0));
+    res.canvas = { top: r1(wr.top), bottom: r1(wr.bottom), visibleH: r1(visH), visibleW: r1(visW) };
+    res.ribbonCollapsed = doc.getElementById('ribbon').classList.contains('collapsed');
+    res.scrollY = win.scrollY;
+    res.docScrollH = doc.documentElement.scrollHeight;
+    res.firstView = best;   // 役割ごとに「最初の画面で見えて押せた」要素のid
+    res.ok = !!(best.pen && best.eraser && best.palette && visH >= MIN_CANVAS_PX && visW >= MIN_CANVAS_PX && win.scrollY === 0);
+    return res;
+  }
+  function clickCenter(win, id) {
+    var doc = win.document, el = doc.getElementById(id); if (!el) return false;
+    var r = el.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height / 2;
+    var t = doc.elementFromPoint(x, y); if (!t) return false;
+    t.dispatchEvent(new win.MouseEvent('click', { bubbles: true, cancelable: true, clientX: x, clientY: y }));
+    return true;
+  }
+  // 全画面の中での切替と状態の一致（左パネル・キャンバス上部バー・select）
+  function focusSwitching(win, fv) {
+    var doc = win.document, A = win.TraceApp, c = {};
+    function leftActive(t) { var b = doc.getElementById('tool-' + t); return !!b && b.classList.contains('active'); }
+    function qtActive(t) { var b = doc.getElementById('qt-' + t); return !!b && b.classList.contains('active') && b.getAttribute('aria-pressed') === 'true'; }
+    function swActiveIn(boxId, cid) {
+      var box = doc.getElementById(boxId); if (!box) return false;
+      var sws = box.querySelectorAll('.sw'), n = 0, okId = false;
+      for (var i = 0; i < sws.length; i++) if (sws[i].classList.contains('active')) { n++; if (sws[i].getAttribute('data-id') === cid) okId = true; }
+      return n === 1 && okId;
+    }
+    function toolSynced(t) { return A.getTool() === t && doc.getElementById('tool-picker').value === t && leftActive(t) && qtActive(t); }
+    clickCenter(win, fv.pen);  // まずペン（既定がペンでも明示的に押す）
+    clickCenter(win, fv.eraser);
+    c.eraser = toolSynced('eraser') && !qtActive('pen') && !leftActive('pen');
+    clickCenter(win, fv.pen);
+    c.pen = toolSynced('pen') && !qtActive('eraser') && !leftActive('eraser');
+    // 色: 見えているパレットの3番目（山吹）→ 6番目（紺）を押す
+    var box = doc.getElementById(fv.palette), sws = box.querySelectorAll('.sw');
+    function clickSw(i) {
+      var s = sws[i], r = s.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height / 2;
+      var t = doc.elementFromPoint(x, y); t.dispatchEvent(new win.MouseEvent('click', { bubbles: true, cancelable: true, clientX: x, clientY: y }));
+      return s.getAttribute('data-id');
+    }
+    var id3 = clickSw(2);
+    c.color3 = A.activeColorId() === id3 && swActiveIn('palette', id3) && swActiveIn('qt-palette', id3);
+    var id6 = clickSw(5);
+    c.color6 = A.activeColorId() === id6 && swActiveIn('palette', id6) && swActiveIn('qt-palette', id6);
+    // キーボード（E/P）でも上部バーの表示が追従する
+    doc.dispatchEvent(new win.KeyboardEvent('keydown', { key: 'e', bubbles: true, cancelable: true }));
+    c.keyE = toolSynced('eraser');
+    doc.dispatchEvent(new win.KeyboardEvent('keydown', { key: 'p', bubbles: true, cancelable: true }));
+    c.keyP = toolSynced('pen');
+    c.stillFocus = A.focusMode() === true;
+    return c;
+  }
+
+  function loadFrame(sz) {
+    return new Promise(function (resolve) {
+      try { localStorage.removeItem('kogin-trace-autosave-v1'); } catch (e) {}   // 「前回の続き」confirm を出さない
+      var f = document.createElement('iframe');
+      f.width = sz.w; f.height = sz.h;
+      f.style.width = sz.w + 'px'; f.style.height = sz.h + 'px';
+      f.onload = function () { resolve(f); };
+      f.src = '../editor.html?firstview=' + sz.w + 'x' + sz.h;
+      var box = document.getElementById('frames'); while (box.firstChild) box.removeChild(box.firstChild);
+      box.appendChild(f);
+    });
+  }
+
+  async function run() {
+    var allOk = true;
+    for (var i = 0; i < SIZES.length; i++) {
+      var sz = SIZES[i], key = sz.label + '_' + sz.w + 'x' + sz.h;
+      var f = await loadFrame(sz);
+      await wait(400);
+      var win = f.contentWindow, doc = win.document;
+      if (!win.TraceApp) { detail[key] = { error: 'TraceApp未定義' }; allOk = false; continue; }
+      var vw = doc.documentElement.clientWidth, vh = doc.documentElement.clientHeight;
+      var normal = measureAll(win, vw, vh);
+      // 全画面へ（F キー相当。ボタンが見えていればボタンで）
+      doc.dispatchEvent(new win.KeyboardEvent('keydown', { key: 'f', bubbles: true, cancelable: true }));
+      await wait(200);
+      var focus = measureAll(win, vw, vh);
+      focus.focusMode = win.TraceApp.focusMode();
+      var sw = (focus.firstView.pen && focus.firstView.eraser && focus.firstView.palette) ? focusSwitching(win, focus.firstView) : { skipped: true };
+      detail[key] = { viewport: vw + 'x' + vh, normal: normal, focus: focus, focusSwitch: sw };
+      checks[key + '_normal'] = normal.ok;
+      checks[key + '_focus'] = focus.ok && focus.focusMode === true;
+      checks[key + '_focus_switch'] = !sw.skipped && Object.keys(sw).every(function (k) { return sw[k]; });
+      doc.dispatchEvent(new win.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+    }
+    // ブラウザ拡大を「開いた後で」変えた時（拡大→縮小）のリボン自動開閉。iframe の大きさを変える＝ビューポートが変わる。
+    var rz = {};
+    var fr = await loadFrame({ w: 1366, h: 768 }); await wait(400);
+    var rw = fr.contentWindow, RA = rw.TraceApp;
+    rz.open100 = RA.ribbonCollapsed() === false;
+    var framesRan = await resizeTo(fr, 911, 512);
+    var diag150 = { iw: rw.innerWidth, ih: rw.innerHeight, mq: rw.matchMedia(RA.ribbonAutoQuery()).matches, collapsed: RA.ribbonCollapsed(), auto: RA.ribbonAutoClosed() };
+    rz.autoClose150 = RA.ribbonCollapsed() === true && RA.ribbonAutoClosed() === true &&
+      rw.document.getElementById('btn-ribbon-toggle').getAttribute('aria-expanded') === 'false';
+    var m150 = measureAll(rw, rw.document.documentElement.clientWidth, rw.document.documentElement.clientHeight);
+    rz.toolsInView150 = m150.ok;
+    rw.document.getElementById('btn-ribbon-toggle').click();          // 手で開ける（畳んだ後も戻せる）
+    rz.manualOpen150 = RA.ribbonCollapsed() === false && rw.document.getElementById('btn-ribbon-toggle').getAttribute('aria-expanded') === 'true';
+    rw.document.getElementById('btn-ribbon-toggle').click();          // 手で畳む
+    await resizeTo(fr, 1366, 768);
+    rz.manualCloseKept100 = RA.ribbonCollapsed() === true;            // 手で畳んだものは勝手に開かない
+    rw.document.getElementById('btn-ribbon-toggle').click();          // 開く
+    await resizeTo(fr, 683, 384);
+    rz.autoClose200 = RA.ribbonCollapsed() === true;
+    await resizeTo(fr, 1366, 768);
+    rz.autoReopen100 = RA.ribbonCollapsed() === false;               // 自動で畳んだものは大きく戻すと開き直す
+    detail.resize = rz; detail.resizeDiag150 = diag150;
+    var skipped = [];
+    if (framesRan) checks.resize_ribbon_auto = Object.keys(rz).every(function (k) { return rz[k]; });
+    else { skipped.push('resize_ribbon_auto'); rz.skipped = '描画コマが回らない実行環境（仮想時間）＝実時間のブラウザで確認すること'; }
+    var ok = Object.keys(checks).every(function (k) { return checks[k]; });
+    out.textContent = 'RESULT:' + JSON.stringify({ ok: ok && allOk, skipped: skipped, checks: checks, detail: detail });
+  }
+  if (document.readyState === 'complete') run(); else window.addEventListener('load', run);
+})();
+</script>
+</body>
+</html>
