@@ -788,3 +788,56 @@ iframe には縦スクロールバー15pxが出るので横幅は −15。「見
      下絵の大きさが速く変わる（#30 と同じ原因）。次の回の候補。
 
 **push はしない**（main が実施）。**push後は Ctrl+Shift+R**（`?v=r13`）。
+
+### R13追補（2026-12-11・main 検収後の2点・dev）
+
+> main 検収: R13 本体は通った。直すのは2点＝①ピンチを指の動きに合わせる（伎海の判断「ピンチでズームは指の動きどおりに効くべき」）
+> ②「下絵移動」ツールのホイール（下絵の拡縮）も量に比例。上の「main に判断を返すこと」1・2 への回答。キャッシュよけは r13 のまま（未公開）。
+
+- **① ピンチ＝指の動きどおり**: ctrlKey は立っているが**物理 Ctrl キーが押されていない** wheel（＝タッチパッドのピンチ）だけ
+  `zoomF × exp(−deltaY/100)`。Chrome はピンチの拡大率 s を deltaY 合計 −100·ln s で渡すので、2倍に広げる＝×2（10→20）。
+  マウスの Ctrl+ホイールは `1.15^(−deltaY/100)` のまま（1ノッチ ×1.15）。カーソル中心・4/28 のクランプ・preventDefault（ページ拡大なし）は不変。
+  - 物理 Ctrl の追跡: window の capture で keydown/keyup の `Control`（入力欄・select にフォーカスがあっても拾う＝onKey の早期 return に巻き込まれない）。
+    Ctrl+Z 等の ctrlKey 付きキー入力でも押下と分かる。解除＝`Control` の keyup・window の `blur`・Ctrl なしの wheel・ctrlKey なしのキー入力。
+  - **追加の安全策（指示外・1行）**: ページにフォーカスが無い（`document.hasFocus()` が false＝別のウィンドウを触っていてキーが見えない）時は
+    マウス扱い（控えめな方）に倒す。これが無いと、別アプリにフォーカスを置いたまま Ctrl+マウスホイールを回した時に1ノッチ ×2.72 で跳ぶ。
+    代わりに「フォーカスの無いウィンドウでのピンチ」は ×1.10（R13 初版の控えめな動き）になる。
+- **② 下絵ホイール＝量に比例**: `scale × 1.1^(−deltaY/100)`（マウス1ノッチ ×1.1 は #12 と同じ・deltaY −10 なら ×1.0096）。ピンチも同じ式（2倍ピンチ＝×1.068）。
+  クランプ [0.1,10]・スライダー同期・Space 押下中は下絵拡縮にしない、は不変。
+- **実測（CDP・本物の Chrome）**:
+
+| 条件 | 2倍ピンチ 10→ | 20 から2倍ピンチ | Ctrl キー＋1ノッチ 20→ | 下絵: 1ノッチ／2倍ピンチ |
+|---|---|---|---|---|
+| 100% 通常／全画面 | 20.000（deltaY合計 −69.31・16回） | 28 で止まる・ページ拡大なし | 23（×1.15） | ×1.100／×1.0683 |
+| 150% 通常／全画面（表示スケール） | 20.000 | 28 で止まる・ページ拡大なし | 23 | ×1.100／×1.0683 |
+| 200% 通常／全画面（表示スケール） | 20.000 | 28 で止まる・ページ拡大なし | 23 | ×1.100／×1.0683 |
+| ブラウザ拡大（Ctrl+＋）150% | **15.874**（合計 −46.21） | — | 23（1ノッチ＝100） | — |
+| ブラウザ拡大（Ctrl+＋）200% | **14.142**（合計 −34.66） | — | 23（1ノッチ＝100） | — |
+
+  （どの条件も visualViewport.scale=1・devicePixelRatio は変わらず＝ページ拡大は起きていない・ピンチの wheel は全部 preventDefault 済み。
+  R13 初版の同じピンチは 10→11.017（100%）。）
+- **R13 初版の記録の訂正**: 上の「未検証」で「拡大200%では1ノッチが約50＝Ctrl+ホイール1ノッチは約半段になる見込み」と書いたのは、
+  CDP の端末倍率エミュレーション（`Emulation.setDeviceMetricsOverride` の deviceScaleFactor）の値だった。本物の Chrome で測り直すと、
+  マウス1ノッチは Windows の表示スケール 100/150/200%・ブラウザ拡大 150/200% のどれでも **100**（＝どれでも ×1.15＝約1段）。
+  エミュレーションはマウスもピンチも deltaY を 1/倍率 に縮めて渡すので、実機のどちらの拡大とも違っていた。
+  → wheel-cdp は 150/200% を `--force-device-scale-factor` での起動（＝表示スケールと同じ扱い・条件ごとに Chrome を起動し直す）に変えた。
+- **ブラウザ拡大（Ctrl+＋）でのピンチは指より控えめ**: Chrome がピンチの deltaY だけを 1/倍率 に縮めるため、2倍に広げても 150% で ×1.59・200% で ×1.41。
+  ページの JS から「ブラウザ拡大の倍率」だけを確実に取る方法が無い（devicePixelRatio は表示スケールとの積。outerWidth/innerWidth は
+  サイドパネルや DevTools で狂う）ので補正していない。Windows の表示スケール（多くのノートPCの 125/150%）では ×2 どおり。
+- **テストの変更**:
+  - スモーク **273**（260＋13）: 既存の Ctrl+ホイール判定は `key('Control')`〜`keyup('Control')` で挟んだ（押さないとピンチ扱いになる）。
+    旧 o_pinch_in/out_gentle は「Ctrl を押したままの細かい deltaY（高分解能ホイール相当）」の判定として o_ctrl_small_in/out_gentle に改名（中身は同じ）。
+    新規＝o_ctrl_key_tracked・o_ctrl_key_released・o_pinch_follows_in（10→20）・o_pinch_follows_out（20→10）・o_pinch_clamped_max（28）・
+    o_pinch_tiny_accumulate・o_ctrl_held_is_mouse_rate（同じ量でも Ctrl を押していれば ×1.10）・o_ctrl_blur_resets・o_after_blur_pinch_follows・
+    o_ctrl_tracked_in_field（select 上の keydown でも追う）・o_underlay_wheel_proportional（−10 で ×1.1^0.1・10回で ×1.1・スライダー同期）・
+    o_underlay_pinch_same_formula・o_underlay_wheel_clamped。新スモークを R13 初版の JS で回すと 10件が false（ピンチ・Ctrl 追跡・下絵比例）。
+    s17・s30 の Ctrl+ホイールも Ctrl キーで挟んだ（s30_button_resets_fraction の後の倍率が変わって s30_focus_zoom が落ちたため）。
+  - wheel-cdp **70**（6条件×11＋ブラウザ拡大2条件×2）: pinchGentle → **pinchFollows**（10→20±1 かつ 20→28・ページ拡大なし）、
+    **underlayWheel** を追加、ctrlWheelZoom/ctrlTinySteps は Input.dispatchKeyEvent で Control キーを押してから回す（押下が見えていることも判定）、
+    **pz**（ブラウザ拡大 150/200%）＝pzCtrlNotch・pzPinchFormula を追加。DevToolsActivePort を Chrome が書いている最中に読むと EBUSY で落ちることがあったので読めるまで待つようにした。
+  - firstview・focus-css は変更なし（レイアウトは触っていない）。
+- **未検証（要実機）**: 伎海のタッチパッドでのピンチの感触（CDP の合成ピンチは本物のタッチパッドと同じ経路＝TouchpadPinch→ctrlKey wheel だが、実機の指では未確認）／
+  Synaptics 等の古いタッチパッドドライバが Ctrl キーを押したことにして送ってくる場合（その時はマウス扱い＝1ノッチ ×1.15 相当の控えめな動きのまま）／
+  Chrome 以外（Edge は同じ Chromium のはず・Firefox・Safari）。
+- **main に判断を返すこと**: ブラウザ拡大（Ctrl+＋）150/200% でのピンチが指より控えめ（×1.59/×1.41）なのをこのままにするか。
+  補正するなら outerWidth/innerWidth で倍率を推定する案があるが、サイドパネル・DevTools を開くと推定が狂ってピンチが速くなりすぎる。

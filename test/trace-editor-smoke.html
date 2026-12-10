@@ -457,7 +457,8 @@ function runSmoke() {
 
     // O. ホイール（R13 #30 で #12 の「ホイール＝ズーム」を変更・伎海FB 2026-12-11）
     //    Ctrl なし＝図面の移動＝ブラウザ既定のスクロールに任せる（倍率は変わらず、preventDefault もしない）。
-    //    Ctrl+ホイール／ピンチ＝ズーム。回した量に比例（deltaY=100 で ×1.15＝約1段）・端数はため込む・min/max でクランプ。
+    //    Ctrl+ホイール（物理 Ctrl キーを押している）＝ズーム。回した量に比例（deltaY=100 で ×1.15＝約1段）・端数はため込む・min/max でクランプ。
+    //    ピンチ（R13追補: ctrlKey は立つが Ctrl の keydown が無い wheel）＝指の動きどおり exp(−deltaY/100)（Chrome は 2倍ピンチ＝deltaY 合計 −100·ln2）。
     //    ※ 合成イベントでは既定のスクロールが起きない（しかもここは CSS を剥がしている）ので、実際に枠が動くかは
     //      本物の入力を使う test/trace-wheel-cdp.cjs と trace-firstview-probe（手のひら）で測る。
     TraceApp.reset(12, 4); TraceApp.setTool('pen'); TraceApp.zoomReset100();
@@ -466,19 +467,21 @@ function runSmoke() {
     checks.o_plain_wheel_no_zoom = TraceApp.getZoom() === z0 && evPlain.defaultPrevented === false;   // 旧 o_wheel_out の置き換え
     var evShift = wheelAt(6, 2, 100, { shift: true }), evDx = wheelAt(6, 2, 0, { dx: 100 });
     checks.o_shift_and_dx_no_zoom = TraceApp.getZoom() === z0 && !evShift.defaultPrevented && !evDx.defaultPrevented;
+    key('Control');                                                                        // ここから物理 Ctrl を押したまま＝マウスの Ctrl+ホイール
+    checks.o_ctrl_key_tracked = TraceApp.isCtrlDown() === true;
     var evCtrl = wheelAt(6, 2, -100, { ctrl: true }); var zIn = TraceApp.getZoom();
     checks.o_ctrl_wheel_one_step = evCtrl.defaultPrevented === true && Math.abs(TraceApp.getZoomF() - z0 * 1.15) < 0.001 && zIn > z0 && zIn <= Math.round(z0 * 1.15);   // 旧 o_wheel_in の置き換え
     wheelAt(6, 2, 100, { ctrl: true });
     checks.o_ctrl_wheel_back = TraceApp.getZoom() === z0 && Math.abs(TraceApp.getZoomF() - z0) < 0.001;
     var evLine = wheelAt(6, 2, -3, { ctrl: true, mode: 1 });                              // 行単位（Firefox のマウス1ノッチ＝3行）
     checks.o_ctrl_wheel_lines = evLine.defaultPrevented && TraceApp.getZoomF() > z0 * 1.14 && TraceApp.getZoomF() < z0 * 1.16;
-    // ピンチ相当（ctrlKey・deltaY=2 を20回）: 少しずつ（端まで飛ばない）＋小さな入力が消えない（端数をため込む）
+    // Ctrl を押したままの細かい deltaY（高分解能ホイール相当・deltaY=2 を20回）: 少しずつ（端まで飛ばない）＋小さな入力が消えない（端数をため込む）
     TraceApp.zoomReset100();
     for (var pi = 0; pi < 20; pi++) wheelAt(6, 2, -2, { ctrl: true });
-    checks.o_pinch_in_gentle = TraceApp.getZoom() === z0 + 1 && TraceApp.getZoomF() > z0 * 1.05 && TraceApp.getZoomF() < z0 * 1.06;   // 旧版は20回で28（上限）まで飛んだ
+    checks.o_ctrl_small_in_gentle = TraceApp.getZoom() === z0 + 1 && TraceApp.getZoomF() > z0 * 1.05 && TraceApp.getZoomF() < z0 * 1.06;   // 旧版は20回で28（上限）まで飛んだ
     TraceApp.zoomReset100();
     for (var pj = 0; pj < 20; pj++) wheelAt(6, 2, 2, { ctrl: true });
-    checks.o_pinch_out_gentle = TraceApp.getZoom() === z0 - 1;
+    checks.o_ctrl_small_out_gentle = TraceApp.getZoom() === z0 - 1;
     TraceApp.zoomReset100();
     for (var pk = 0; pk < 20; pk++) wheelAt(6, 2, -0.4, { ctrl: true });                 // 1回では整数の倍率が変わらない量でも
     checks.o_tiny_deltas_accumulate = TraceApp.getZoomF() > z0 * 1.01 && TraceApp.getZoomF() < z0 * 1.012;
@@ -488,7 +491,38 @@ function runSmoke() {
     checks.o_min_no_dead_zone = TraceApp.getZoom() === 5;                                  // 端で回しすぎても戻す時にすぐ効く
     for (var wj = 0; wj < 40; wj++) wheelAt(6, 2, -100, { ctrl: true });
     checks.o_zoom_clamped_max = TraceApp.getZoom() === 28;
-    // 「下絵移動」ツール中のホイール＝下絵の拡縮（#12 からの動きのまま・倍率は変えない）。Space 押下中は下絵拡縮にしない（今のまま）。
+    keyup('Control');
+    checks.o_ctrl_key_released = TraceApp.isCtrlDown() === false;
+    // ピンチ（R13追補・Ctrl の keydown なしの ctrlKey 付き wheel）＝指の動きどおり。2倍に広げる＝deltaY 合計 −100·ln2（Chrome の実測どおり17回前後に分かれて来る）
+    var LN2x100 = 100 * Math.log(2);
+    function pinch(scale, n) { var d = -100 * Math.log(scale) / n, last = null; for (var q = 0; q < n; q++) last = wheelAt(6, 2, d, { ctrl: true }); return last; }
+    TraceApp.zoomReset100();
+    var evPin = pinch(2, 17);
+    checks.o_pinch_follows_in = evPin.defaultPrevented === true && Math.abs(TraceApp.getZoomF() - z0 * 2) < 1e-6 && TraceApp.getZoom() === z0 * 2;   // 10→20（R13 初版は ×1.10）
+    pinch(0.5, 17);
+    checks.o_pinch_follows_out = Math.abs(TraceApp.getZoomF() - z0) < 1e-6 && TraceApp.getZoom() === z0;
+    pinch(2, 17); pinch(2, 17);                                                            // 20 からさらに2倍＝40 → 28 で止まる
+    checks.o_pinch_clamped_max = TraceApp.getZoom() === 28 && TraceApp.getZoomF() === 28;
+    TraceApp.zoomReset100();
+    for (var pt = 0; pt < 20; pt++) wheelAt(6, 2, -0.4, { ctrl: true });                  // ピンチの小さな deltaY も消えない（exp(0.08)＝×1.083）
+    checks.o_pinch_tiny_accumulate = Math.abs(TraceApp.getZoomF() - z0 * Math.exp(0.08)) < 1e-6;
+    // 同じ量でも物理 Ctrl を押していればマウス扱い（×1.15^0.693＝×1.10）。window の blur で押下状態は解除（Ctrl を押したまま別ウィンドウへ行った時）
+    TraceApp.zoomReset100();
+    key('Control'); pinch(2, 17);
+    checks.o_ctrl_held_is_mouse_rate = Math.abs(TraceApp.getZoomF() - z0 * Math.pow(1.15, Math.log(2))) < 1e-6;
+    window.dispatchEvent(new Event('blur'));
+    checks.o_ctrl_blur_resets = TraceApp.isCtrlDown() === false;
+    TraceApp.zoomReset100(); pinch(2, 17);
+    checks.o_after_blur_pinch_follows = Math.abs(TraceApp.getZoomF() - z0 * 2) < 1e-6;
+    // 入力欄・select にフォーカスがあっても Ctrl の押下は追う（onKey の早期 return に巻き込まれない）
+    var fld = document.querySelector('select, input');
+    fld.dispatchEvent(new KeyboardEvent('keydown', { key: 'Control', ctrlKey: true, bubbles: true, cancelable: true }));
+    var downInField = TraceApp.isCtrlDown();
+    fld.dispatchEvent(new KeyboardEvent('keyup', { key: 'Control', bubbles: true }));
+    checks.o_ctrl_tracked_in_field = downInField === true && TraceApp.isCtrlDown() === false;
+    TraceApp.zoomReset100();
+    // 「下絵移動」ツール中のホイール＝下絵の拡縮（倍率は変えない）。R13追補で量に比例＝×1.1^(−deltaY/100)（1ノッチ ×1.1 は #12 と同じ）。
+    // Space 押下中は下絵拡縮にしない（今のまま）。
     TraceApp.reset(40, 30); TraceApp.zoomReset100(); TraceApp.setUnderlayTest(200, 120, 1);
     TraceApp.setTool('underlay');
     var us0 = TraceApp.underlayWorld().scale, zu0 = TraceApp.getZoom();
@@ -497,6 +531,19 @@ function runSmoke() {
     var us1 = TraceApp.underlayWorld().scale;
     key(' '); var evUS = wheelAt(5, 5, -100); keyup(' ');
     checks.o_underlay_space_kept = evUS.defaultPrevented === false && TraceApp.underlayWorld().scale === us1 && TraceApp.getZoom() === zu0;
+    // 小さな deltaY は少しずつ（−10 で ×1.1^0.1）・10回で1ノッチ分（×1.1）・ピンチ（Ctrl keydown なしの ctrlKey）も同じ式・スライダーも同期
+    var evUSm = wheelAt(5, 5, -10), us2 = TraceApp.underlayWorld().scale;
+    var smallOk = evUSm.defaultPrevented === true && Math.abs(us2 - us1 * Math.pow(1.1, 0.1)) < 1e-9;
+    for (var uq = 0; uq < 9; uq++) wheelAt(5, 5, -10);
+    var us3 = TraceApp.underlayWorld().scale;
+    var sl = document.getElementById('underlay-scale');
+    checks.o_underlay_wheel_proportional = smallOk && Math.abs(us3 - us1 * 1.1) < 1e-9 && TraceApp.getZoom() === zu0 && (!!sl && +sl.value === Math.max(1, Math.min(200, Math.round(TraceApp.underlayWidthCells()))));
+    var evUP = wheelAt(5, 5, -LN2x100, { ctrl: true });
+    checks.o_underlay_pinch_same_formula = evUP.defaultPrevented === true && Math.abs(TraceApp.underlayWorld().scale - us3 * Math.pow(1.1, Math.log(2))) < 1e-9 && TraceApp.getZoom() === zu0;
+    for (var uc = 0; uc < 40; uc++) wheelAt(5, 5, -300);
+    var usMax = TraceApp.underlayWorld().scale;
+    for (var ud = 0; ud < 80; ud++) wheelAt(5, 5, 300);
+    checks.o_underlay_wheel_clamped = usMax === 10 && TraceApp.underlayWorld().scale === 0.1;
     TraceApp.setTool('pen');
 
     // P. Esc で既定ツール（ペン）へ戻る
@@ -575,7 +622,7 @@ function runSmoke() {
     key('f');                                             // 全画面ON
     checks.s17_on_after_f = document.body.className.indexOf('focus-mode') >= 0 && TraceApp.focusMode() === true;
     key('e'); checks.s17_tool_in_focus = TraceApp.getTool() === 'eraser';        // 全画面中もツールショートカット有効
-    var zf0 = TraceApp.getZoom(); wheelAt(6, 2, -100, { ctrl: true });            // R13: ズームは Ctrl+ホイール（Ctrl なしは移動）
+    var zf0 = TraceApp.getZoom(); key('Control'); wheelAt(6, 2, -100, { ctrl: true }); keyup('Control');            // R13: ズームは Ctrl+ホイール（Ctrl なしは移動）
     checks.s17_zoom_in_focus = TraceApp.getZoom() > zf0;                          // 全画面中も Ctrl+ホイールのズーム有効
     key('Escape');                                        // Esc=全画面解除のみ・ツールは保持
     checks.s17_off_after_esc = TraceApp.focusMode() === false;
@@ -711,7 +758,7 @@ function runSmoke() {
     TraceApp.setZoom(10); click('btn-zoom-in'); var zRb = TraceApp.getZoom();
     TraceApp.setZoom(10); click('qt-zoom-in');
     checks.s30_ribbon_same_step = zRb === TraceApp.getZoom();                              // リボンの −／＋も同じ動き（旧 ±2 を統一）
-    TraceApp.setZoom(15); wheelAt(3, 3, -40, { ctrl: true }); click('qt-zoom-in');
+    TraceApp.setZoom(15); key('Control'); wheelAt(3, 3, -40, { ctrl: true }); keyup('Control'); click('qt-zoom-in');   // マウスの Ctrl+ホイールで端数を作る
     checks.s30_button_resets_fraction = TraceApp.getZoomF() === TraceApp.getZoom();       // ボタンの後は端数を持ち越さない
     // 移動（手のひら）: 上の列・左パネル・select・キー（G / 8）のどこで選んでも全部の場所がそろう
     TraceApp.reset(12, 4); TraceApp.setTool('pen'); TraceApp.setActiveColor('r01');

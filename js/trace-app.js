@@ -227,7 +227,13 @@
   // R13 #30 Ctrl+ホイール／タッチパッドのピンチ＝回した量（deltaY）に比例してズーム（カーソル位置が中心）。
   // マウス1ノッチ（deltaY≈100）で ×1.15＝約1段。ピンチの小さな deltaY は少しずつ（端数は zoomF にため込む）。
   // 旧版（#12）は deltaY の大きさを見ずに1イベント＝最低1段だったため、タッチパッドの連続イベントで端まで飛んだ。
+  // R13追補: タッチパッドのピンチ（ctrlKey は立つが物理 Ctrl キーは押されていない wheel）は指の動きどおり＝exp(−deltaY/100)。
+  // Chrome はピンチの拡大率 s を deltaY=−100·ln(s) で渡すので、2倍に広げる＝×2。マウスの Ctrl+ホイールは ×1.15/ノッチのまま。
+  // 物理 Ctrl は keydown/keyup の 'Control' で追い、window の blur で解除（bindKeyboard）。キー入力が届かない状態
+  // （ページにフォーカスが無い）では Ctrl が見えないので、マウス扱い（控えめな方）に倒す。
   var WHEEL_ZOOM_PER_100 = 1.15;
+  var ctrlDown = false;   // 物理 Ctrl キーの押下状態（ピンチとマウスの Ctrl+ホイールを分けるため）
+  function isPinchWheel(e) { return !!e.ctrlKey && !ctrlDown && (typeof document.hasFocus !== 'function' || document.hasFocus()); }
   function wheelDeltaPx(e) {
     var d = +e.deltaY || 0;
     if (e.deltaMode === 1) d *= 33;          // 行単位（Firefox のマウス＝1ノッチ3行）→ px 相当
@@ -236,7 +242,8 @@
   }
   function zoomByWheel(e) {
     var dy = wheelDeltaPx(e); if (!dy) return;
-    zoomF = clamp(zoomF * Math.pow(WHEEL_ZOOM_PER_100, -dy / 100), CFG.zoom.min, CFG.zoom.max);
+    var f = isPinchWheel(e) ? Math.exp(-dy / 100) : Math.pow(WHEEL_ZOOM_PER_100, -dy / 100);
+    zoomF = clamp(zoomF * f, CFG.zoom.min, CFG.zoom.max);
     setZoom(zoomF, e.clientX, e.clientY, true);
   }
   // R13 −／＋ボタン（上の列・リボン共通）: 見えている範囲の中心を固定して1段（×1.25・最低1目）。
@@ -402,13 +409,17 @@
   //     ブラウザ既定のスクロールに任せる＝preventDefault しない（枠の端でページが動かないよう CSS で overscroll-behavior: contain）。
   //   Ctrl+ホイール／タッチパッドのピンチ（Chrome は ctrlKey=true の wheel で来る）＝ズーム。回した量に比例・カーソル中心。
   //     ブラウザのページ拡大が起きないよう preventDefault。
-  //   「下絵移動」ツール中（Space 非押下）＝下絵の拡縮（#12 からの動きのまま）。
+  //   「下絵移動」ツール中（Space 非押下）＝下絵の拡縮。R13追補で量に比例＝×1.1^(−deltaY/100)（マウス1ノッチ ×1.1 は #12 と同じ、
+  //     タッチパッドの小さな deltaY は少しずつ。ピンチも同じ式）。
   // ※ #12（2026-07）の「ホイール＝ズーム」をここで変えた。経緯は FEEDBACK.md 第17章。
+  var UNDERLAY_WHEEL_PER_100 = 1.1;
   function onWheel(e) {
     // 下絵移動ツール選択中（かつSpace非押下）＝ホイールで下絵拡縮（従来）。分離して衝突回避。
     if (tool === 'underlay' && cur().underlay && !spaceDown) {
-      e.preventDefault(); var f = e.deltaY < 0 ? 1.1 : 1 / 1.1; cur().underlay.scale = clamp(cur().underlay.scale * f, 0.1, 10); renderPreview(); syncUnderlayControls(); scheduleAutosave(); return;
+      e.preventDefault(); var dy = wheelDeltaPx(e); if (!dy) return;
+      cur().underlay.scale = clamp(cur().underlay.scale * Math.pow(UNDERLAY_WHEEL_PER_100, -dy / 100), 0.1, 10); renderPreview(); syncUnderlayControls(); scheduleAutosave(); return;
     }
+    if (!e.ctrlKey) ctrlDown = false;   // Ctrl の keyup を取りこぼしていても、Ctrl なしのホイールが来た時点で離れたとみなす
     if (e.ctrlKey) { e.preventDefault(); zoomByWheel(e); return; }   // Ctrl+ホイール／ピンチ＝ズーム
     // それ以外は何もしない＝ブラウザがキャンバスの枠をスクロールする（図面の移動）
   }
@@ -1065,7 +1076,15 @@
     svg.addEventListener('mouseleave', function () { if (hoverCell) { hoverCell = null; schedulePreview(); } });
     svg.addEventListener('contextmenu', function (e) { if (spaceDown) e.preventDefault(); }); // Space中の右クリックメニュー抑止
   }
-  function bindKeyboard() { document.addEventListener('keydown', onKey); document.addEventListener('keyup', onKeyUp); }
+  // 物理 Ctrl の押下は入力欄・select にフォーカスがあっても追う（onKey の早期 return より前＝window の capture で拾う）
+  // （Ctrl の keydown を取りこぼしても、Ctrl+Z 等の ctrlKey 付きキー入力が来れば押されていると分かる）
+  function trackCtrlDown(e) { ctrlDown = e.key === 'Control' || !!e.ctrlKey; }
+  function trackCtrlUp(e) { ctrlDown = e.key !== 'Control' && !!e.ctrlKey; }
+  function bindKeyboard() {
+    window.addEventListener('keydown', trackCtrlDown, true); window.addEventListener('keyup', trackCtrlUp, true);
+    window.addEventListener('blur', function () { ctrlDown = false; });
+    document.addEventListener('keydown', onKey); document.addEventListener('keyup', onKeyUp);
+  }
   function on(id, ev, fn) { var el = $(id); if (el) el.addEventListener(ev, fn); }
   function bindControls() {
     for (var i = 0; i < TOOLS.length; i++) (function (t) { on('tool-' + t, 'click', function () { setTool(t); }); })(TOOLS[i]);
@@ -1202,6 +1221,7 @@
       zoomFit: zoomFit, zoomReset100: zoomReset100,
       // R13 #30 テスト用: 小数の倍率（Ctrl+ホイール／ピンチのため込み）・キャンバスの枠のスクロール位置
       getZoomF: function () { return zoomF; },
+      isCtrlDown: function () { return ctrlDown; },
       zoomStep: zoomStep,
       scrollPos: function () { var w = $('canvas-wrap'); return w ? { left: w.scrollLeft, top: w.scrollTop, maxLeft: w.scrollWidth - w.clientWidth, maxTop: w.scrollHeight - w.clientHeight } : null; },
       // #13/#14 テスト用: 下絵ジオメトリ（実描画された <image> の px）と表示トグルの観測
