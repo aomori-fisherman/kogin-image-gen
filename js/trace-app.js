@@ -13,10 +13,12 @@
 
   var AUTOSAVE_KEY = 'kogin-trace-autosave-v1';
   // 末尾に break を追加（キー7）。underlay はキー6のまま（TOOLS[5]）。
-  var TOOLS = ['pen', 'diag', 'eraser', 'select', 'rect', 'underlay', 'break'];
-  // #12 文字キーのショートカット（P/D/E/R/M/U/B）。数字1〜7も従来どおり有効。
-  var TOOL_KEYS = { p: 'pen', d: 'diag', e: 'eraser', r: 'select', m: 'rect', u: 'underlay', b: 'break' };
-  var TOOL_NAMES = { pen: 'ペン（塗り）', diag: '斜線（補助）', eraser: '消しゴム', select: 'ラン選択', rect: '矩形選択', underlay: '下絵移動', break: '切れ目' };
+  // R13 #30 末尾に hand（移動・手のひら）を追加（キー8）。既存のキー1〜7の割り当ては変えない。
+  var TOOLS = ['pen', 'diag', 'eraser', 'select', 'rect', 'underlay', 'break', 'hand'];
+  // #12 文字キーのショートカット（P/D/E/R/M/U/B）。数字1〜8も有効。
+  // R13 手のひらは G（H は #14 の下絵の表示 ON/OFF なので使わない）。
+  var TOOL_KEYS = { p: 'pen', d: 'diag', e: 'eraser', r: 'select', m: 'rect', u: 'underlay', b: 'break', g: 'hand' };
+  var TOOL_NAMES = { pen: 'ペン（塗り）', diag: '斜線（補助）', eraser: '消しゴム', select: 'ラン選択', rect: '矩形選択', underlay: '下絵移動', break: '切れ目', hand: '移動（手のひら）' };
   var TOOL_TIPS = {
     pen: '［P］ドラッグで連続塗り（自由方向・隙間なし）。Alt+クリックでスポイト。',
     diag: '［D］ドラッグで傾き±1の階段（1行1目）。',
@@ -24,7 +26,8 @@
     select: '同色の渡り1本をクリック選択。矢印で移動/伸縮・パレットで再着色。',
     rect: 'ドラッグで矩形→左の「範囲選択の操作」でコピー/一括塗り/連続ペースト。',
     underlay: 'ドラッグで下絵移動・ホイールで拡縮（cellsには影響しません）。',
-    break: '同色の渡りのマス境界をクリックで切れ目を打つ/消す（渡りを分割）。'
+    break: '同色の渡りのマス境界をクリックで切れ目を打つ/消す（渡りを分割）。',
+    hand: '［G］ドラッグで図面を動かす（塗りは変わりません）。Esc でペンに戻る。'
   };
 
   // ---- 状態 ----
@@ -32,6 +35,9 @@
   var tool = CFG.defaultTool || 'pen';
   var activeColor = CFG.PALETTE[0].id;
   var zoom = CFG.zoom.init;
+  // R13 #30 Ctrl+ホイール／ピンチ用の小数の倍率。描画に使う zoom は整数（これを丸めたもの）。
+  // ピンチの小さな deltaY（1回で倍率の端数にしかならない）を捨てずにため込むため、ホイール経路だけはここに小数を持ち越す。
+  var zoomF = zoom;
   var oddSnap = !!CFG.oddSnapDefault;
   var showGrid = true, show5 = true, showCenter = false, gridOpacity = 0.18;
   var lastVr = null, lastW = 0, lastH = 0;
@@ -55,7 +61,7 @@
   function zref() { return CFG.zoom.init || 10; }
   function ufactor() { return zoom / zref(); }
 
-  var CURSOR_BY_TOOL = { pen: 'pen', diag: 'pen', eraser: 'eraser', select: 'select', rect: 'rect', underlay: 'underlay', break: 'break' };
+  var CURSOR_BY_TOOL = { pen: 'pen', diag: 'pen', eraser: 'eraser', select: 'select', rect: 'rect', underlay: 'underlay', break: 'break', hand: 'pan' };
   var MODE_CLASSES = ['mode-pen', 'mode-eraser', 'mode-select', 'mode-rect', 'mode-underlay', 'mode-break', 'mode-pan', 'mode-panning', 'mode-eyedropper'];
   function setSvgCursor(mode) {
     var svg = $('trace-svg'); if (!svg || !svg.classList) return;
@@ -207,20 +213,43 @@
     wrap.scrollTop = sy - (clientY - wr.top - (wrap.clientTop || 0));
   }
   function scrollToOrigin() { var wrap = $('canvas-wrap'); if (wrap) { wrap.scrollLeft = 0; wrap.scrollTop = 0; } }
-  // ズーム設定。cx,cy を渡すとその client点を固定してズーム（ホイール用）。
-  function setZoom(z, cx, cy) {
+  // ズーム設定。cx,cy を渡すとその client点を固定してズーム（Ctrl+ホイール・−／＋ボタン用）。
+  // keepFrac=true（Ctrl+ホイール／ピンチの経路だけ）は小数の倍率 zoomF をそのまま持ち越す。それ以外の経路は zoomF を整数にそろえる。
+  function setZoom(z, cx, cy, keepFrac) {
     var before = (cx != null && cy != null) ? clientToWorld(cx, cy) : null;
     var nz = clamp(Math.round(z), CFG.zoom.min, CFG.zoom.max);
+    if (!keepFrac) zoomF = nz;
     if (nz === zoom && before) return;   // 端で無変化なら何もしない
     zoom = nz;
     renderFull(); syncGridControls();
     if (before) scrollWorldToClient(before.wx, before.wy, cx, cy);
   }
-  function zoomBy(dir, cx, cy) {
-    var f = dir > 0 ? 1.15 : 1 / 1.15;
-    var target = zoom * f;
-    target = dir > 0 ? Math.max(target, zoom + 1) : Math.min(target, zoom - 1); // 端付近でも必ず1目動く
-    setZoom(target, cx, cy);
+  // R13 #30 Ctrl+ホイール／タッチパッドのピンチ＝回した量（deltaY）に比例してズーム（カーソル位置が中心）。
+  // マウス1ノッチ（deltaY≈100）で ×1.15＝約1段。ピンチの小さな deltaY は少しずつ（端数は zoomF にため込む）。
+  // 旧版（#12）は deltaY の大きさを見ずに1イベント＝最低1段だったため、タッチパッドの連続イベントで端まで飛んだ。
+  var WHEEL_ZOOM_PER_100 = 1.15;
+  function wheelDeltaPx(e) {
+    var d = +e.deltaY || 0;
+    if (e.deltaMode === 1) d *= 33;          // 行単位（Firefox のマウス＝1ノッチ3行）→ px 相当
+    else if (e.deltaMode === 2) d *= 300;    // ページ単位
+    return clamp(d, -300, 300);              // 1イベントで飛びすぎない（最大でも約1.5倍）
+  }
+  function zoomByWheel(e) {
+    var dy = wheelDeltaPx(e); if (!dy) return;
+    zoomF = clamp(zoomF * Math.pow(WHEEL_ZOOM_PER_100, -dy / 100), CFG.zoom.min, CFG.zoom.max);
+    setZoom(zoomF, e.clientX, e.clientY, true);
+  }
+  // R13 −／＋ボタン（上の列・リボン共通）: 見えている範囲の中心を固定して1段（×1.25・最低1目）。
+  function visibleCenter() {
+    var wrap = $('canvas-wrap'); if (!wrap || !wrap.clientWidth || !wrap.clientHeight) return null;
+    var r = wrap.getBoundingClientRect();
+    return { x: r.left + (wrap.clientLeft || 0) + wrap.clientWidth / 2, y: r.top + (wrap.clientTop || 0) + wrap.clientHeight / 2 };
+  }
+  function zoomStep(dir) {
+    var target = zoom * (dir > 0 ? 1.25 : 0.8);
+    target = dir > 0 ? Math.max(target, zoom + 1) : Math.min(target, zoom - 1);   // 端付近でも必ず1目動く
+    var c = visibleCenter();
+    if (c) setZoom(target, c.x, c.y); else setZoom(target);
   }
   function zoomReset100() { setZoom(CFG.zoom.init); scrollToOrigin(); }
   function zoomFit() {
@@ -232,7 +261,7 @@
     setZoom(Math.floor(Math.min(zw, zh)));
     scrollToOrigin();
   }
-  // パン（Space+ドラッグ / 中ボタンドラッグ）＝どのツールでも効く。
+  // パン（Space+ドラッグ / 中ボタンドラッグ）＝どのツールでも効く。R13 の「移動（手のひら）」ツールは左ドラッグでこれを使う。
   function startPan(e) {
     var wrap = $('canvas-wrap');
     pan = { sx: e.clientX, sy: e.clientY, sl: wrap ? wrap.scrollLeft : 0, st: wrap ? wrap.scrollTop : 0 };
@@ -311,6 +340,8 @@
     if (e.button === 1 || spaceDown) { startPan(e); return; }
     // スポイト（Alt+クリック）＝塗られたマスの色を取得（塗らない）
     if (e.altKey) { var pc = svgCell(e); pickColorAt(pc.x, pc.y); return; }
+    // R13 #30 移動（手のひら）ツール＝左ドラッグで図面を動かす（塗らない・cellsは変わらない）。右ボタンは何もしない。
+    if (tool === 'hand') { if (e.button !== 2) startPan(e); return; }
     if (repeatMode) { var c0 = svgCell(e); var wri = S.repeatPaste(cur().cells, clip, c0.x, c0.y, repeatParams.nx, repeatParams.ny, repeatParams.gx, repeatParams.gy); store.commit('repeat'); repeatMode = false; ghostCells = null; renderFull(); scheduleAutosave(); setStatus('連続ペースト: ' + wri + '目を配置'); return; }
     if (tool === 'break') { var b = svgBoundary(e); toggleBreakAt(b.bx, b.y); return; }
     var c = svgCell(e);
@@ -366,13 +397,20 @@
     else if (drag.mode === 'rect') { var lo = Math.min(marquee.x0, marquee.x1), hi = Math.max(marquee.x0, marquee.x1), tp = Math.min(marquee.y0, marquee.y1), bt = Math.max(marquee.y0, marquee.y1); rectSel = { x: lo, y: tp, w: hi - lo + 1, h: bt - tp + 1 }; drag = null; renderFull(); setStatus('範囲: ' + rectSel.w + '×' + rectSel.h + '目'); }
     else if (drag.mode === 'underlay') { drag = null; scheduleAutosave(); }
   }
+  // R13 #30 ホイールの割り当て（伎海FB 2026-12-11「ズームの感度が高すぎる」「ズームと図面内の移動の操作性が悪い」）。
+  //   Ctrl なしのホイール／2本指スクロール＝図面の移動（キャンバスの枠 #canvas-wrap が縦に、deltaX・Shift+ホイールは横にスクロール）。
+  //     ブラウザ既定のスクロールに任せる＝preventDefault しない（枠の端でページが動かないよう CSS で overscroll-behavior: contain）。
+  //   Ctrl+ホイール／タッチパッドのピンチ（Chrome は ctrlKey=true の wheel で来る）＝ズーム。回した量に比例・カーソル中心。
+  //     ブラウザのページ拡大が起きないよう preventDefault。
+  //   「下絵移動」ツール中（Space 非押下）＝下絵の拡縮（#12 からの動きのまま）。
+  // ※ #12（2026-07）の「ホイール＝ズーム」をここで変えた。経緯は FEEDBACK.md 第17章。
   function onWheel(e) {
     // 下絵移動ツール選択中（かつSpace非押下）＝ホイールで下絵拡縮（従来）。分離して衝突回避。
     if (tool === 'underlay' && cur().underlay && !spaceDown) {
       e.preventDefault(); var f = e.deltaY < 0 ? 1.1 : 1 / 1.1; cur().underlay.scale = clamp(cur().underlay.scale * f, 0.1, 10); renderPreview(); syncUnderlayControls(); scheduleAutosave(); return;
     }
-    e.preventDefault();
-    zoomBy(e.deltaY < 0 ? 1 : -1, e.clientX, e.clientY);   // カーソル位置中心ズーム
+    if (e.ctrlKey) { e.preventDefault(); zoomByWheel(e); return; }   // Ctrl+ホイール／ピンチ＝ズーム
+    // それ以外は何もしない＝ブラウザがキャンバスの枠をスクロールする（図面の移動）
   }
 
   // ---- 選択ツール キーボード ----
@@ -418,13 +456,13 @@
       renderFull();
       return;
     }
-    // ツールショートカット: 文字キー（P/D/E/R/M/U/B）と数字1〜7
+    // ツールショートカット: 文字キー（P/D/E/R/M/U/B/G）と数字1〜8
     if (!e.ctrlKey && !e.metaKey && !e.altKey) {
       var kl = (e.key || '').toLowerCase();
       if (kl === 'h') { toggleUnderlayVisible(); e.preventDefault(); return; }   // #14 下絵の表示ON/OFF
       if (kl === 'f') { toggleFocusMode(); e.preventDefault(); return; }         // #17 全画面（フォーカス）モードのトグル
       if (TOOL_KEYS[kl]) { setTool(TOOL_KEYS[kl]); e.preventDefault(); return; }
-      if (e.key >= '1' && e.key <= '7') { var ti = +e.key - 1; if (TOOLS[ti]) setTool(TOOLS[ti]); e.preventDefault(); return; }
+      if (e.key >= '1' && e.key <= '8' && e.key.length === 1) { var ti = +e.key - 1; if (TOOLS[ti]) setTool(TOOLS[ti]); e.preventDefault(); return; }
     }
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z' && !e.shiftKey) { doUndo(); e.preventDefault(); return; }
     if ((e.ctrlKey || e.metaKey) && (e.key.toLowerCase() === 'y' || (e.key.toLowerCase() === 'z' && e.shiftKey))) { doRedo(); e.preventDefault(); return; }
@@ -469,6 +507,7 @@
     if (t !== 'select') selection = selection; // 選択は保持
     for (var i = 0; i < TOOLS.length; i++) { var b = $('tool-' + TOOLS[i]); if (b) b.classList.toggle('active', TOOLS[i] === t); }
     // #28 R12 上部バー下のペン/消しゴム（よく使う道具）も同じ状態にそろえる。ペン/消しゴム以外を選んだ時はどちらも消灯。
+    // R13 の「移動（手のひら）」も同じ .qt-btn[data-tool]＝ここで一緒にそろう（−／＋／全体は data-tool を持たない＝対象外）。
     var qbs = document.querySelectorAll('.qt-btn[data-tool]');
     for (var q = 0; q < qbs.length; q++) {
       var qOn = qbs[q].getAttribute('data-tool') === t;
@@ -1020,7 +1059,9 @@
     svg.addEventListener('mousedown', function (e) { e.preventDefault(); onMouseDown(e); });
     window.addEventListener('mousemove', onMouseMove);
     window.addEventListener('mouseup', onMouseUp);
-    svg.addEventListener('wheel', onWheel, { passive: false });
+    // R13 ホイールはキャンバスの枠（#canvas-wrap）で受ける＝方眼の外の余白でも Ctrl+ホイールは図面のズームになり、
+    // 枠の中の場所によってページ拡大になったりならなかったりしない。枠が無い構成（trace-harness）は svg で受ける。
+    ($('canvas-wrap') || svg).addEventListener('wheel', onWheel, { passive: false });
     svg.addEventListener('mouseleave', function () { if (hoverCell) { hoverCell = null; schedulePreview(); } });
     svg.addEventListener('contextmenu', function (e) { if (spaceDown) e.preventDefault(); }); // Space中の右クリックメニュー抑止
   }
@@ -1033,10 +1074,15 @@
     for (var qi = 0; qi < qbs.length; qi++) qbs[qi].addEventListener('click', function () { setTool(this.getAttribute('data-tool')); });
     on('btn-undo', 'click', doUndo); on('btn-redo', 'click', doRedo);
     on('chk-oddsnap', 'change', function () { oddSnap = this.checked; });
-    on('btn-zoom-in', 'click', function () { setZoom(zoom + 2); });
-    on('btn-zoom-out', 'click', function () { setZoom(zoom - 2); });
+    // R13 −／＋は上の列（qt-）とリボンで同じ動き＝見えている範囲の中心で1段（旧リボンは ±2目・左上基準だった）。
+    on('btn-zoom-in', 'click', function () { zoomStep(1); });
+    on('btn-zoom-out', 'click', function () { zoomStep(-1); });
     on('btn-zoom-100', 'click', zoomReset100);
     on('btn-zoom-fit', 'click', zoomFit);
+    // R13 #30 キャンバス上部バー（ツールの select と同じ段）の −／＋／全体＝全画面でも通常でも押せる
+    on('qt-zoom-in', 'click', function () { zoomStep(1); });
+    on('qt-zoom-out', 'click', function () { zoomStep(-1); });
+    on('qt-zoom-fit', 'click', zoomFit);
     on('grid-w', 'change', function () { applyResize(parseInt(this.value, 10), cur().grid.h); });
     on('grid-h', 'change', function () { applyResize(cur().grid.w, parseInt(this.value, 10)); });
     on('cell-aspect', 'input', function () { if ($('aspect-val')) $('aspect-val').textContent = Number(this.value).toFixed(2); });
@@ -1154,6 +1200,10 @@
       getZoom: function () { return zoom; },
       setZoom: function (z) { setZoom(z); },
       zoomFit: zoomFit, zoomReset100: zoomReset100,
+      // R13 #30 テスト用: 小数の倍率（Ctrl+ホイール／ピンチのため込み）・キャンバスの枠のスクロール位置
+      getZoomF: function () { return zoomF; },
+      zoomStep: zoomStep,
+      scrollPos: function () { var w = $('canvas-wrap'); return w ? { left: w.scrollLeft, top: w.scrollTop, maxLeft: w.scrollWidth - w.clientWidth, maxTop: w.scrollHeight - w.clientHeight } : null; },
       // #13/#14 テスト用: 下絵ジオメトリ（実描画された <image> の px）と表示トグルの観測
       underlayVisible: function () { return underlayVisible; },
       setUnderlayVisible: setUnderlayVisible,

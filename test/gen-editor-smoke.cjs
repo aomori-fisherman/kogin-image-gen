@@ -49,7 +49,8 @@ function runSmoke() {
   function keyShift(k){ document.dispatchEvent(new KeyboardEvent('keydown',{key:k,shiftKey:true,bubbles:true,cancelable:true})); }
   function keyup(k){ document.dispatchEvent(new KeyboardEvent('keyup',{key:k,bubbles:true})); }
   function mdAlt(cx,cy){ var p=TraceApp.cellClientPoint(cx,cy); TraceApp.svg().dispatchEvent(new MouseEvent('mousedown',{clientX:p.clientX,clientY:p.clientY,altKey:true,bubbles:true,cancelable:true})); }
-  function wheelAt(cx,cy,dy){ var p=TraceApp.cellClientPoint(cx,cy); TraceApp.svg().dispatchEvent(new WheelEvent('wheel',{deltaY:dy,clientX:p.clientX,clientY:p.clientY,bubbles:true,cancelable:true})); }
+  // R13: o.ctrl=Ctrl+ホイール（ピンチも Chrome ではこれ）／o.shift／o.dx=横の量／o.mode=deltaMode。発火したイベントを返す（defaultPrevented を見る）。
+  function wheelAt(cx,cy,dy,o){ o=o||{}; var p=TraceApp.cellClientPoint(cx,cy); var ev=new WheelEvent('wheel',{deltaY:dy,deltaX:o.dx||0,deltaMode:o.mode||0,ctrlKey:!!o.ctrl,shiftKey:!!o.shift,clientX:p.clientX,clientY:p.clientY,bubbles:true,cancelable:true}); TraceApp.svg().dispatchEvent(ev); return ev; }
   try {
     if (typeof TraceApp === 'undefined') { done({ ok:false, error:'TraceApp未定義(初期化失敗)', initErr: window.__initErr }); return; }
     var checks = {};
@@ -156,15 +157,49 @@ function runSmoke() {
     checks.n_eyedrop_picked = TraceApp.activeColorId() === 'r01';
     checks.n_eyedrop_noPaint = TraceApp.cellCount() === 3;
 
-    // O. ホイールでカーソル中心ズーム（拡大/縮小・min/maxクランプ）
-    TraceApp.reset(12, 4); TraceApp.setTool('pen');
+    // O. ホイール（R13 #30 で #12 の「ホイール＝ズーム」を変更・伎海FB 2026-12-11）
+    //    Ctrl なし＝図面の移動＝ブラウザ既定のスクロールに任せる（倍率は変わらず、preventDefault もしない）。
+    //    Ctrl+ホイール／ピンチ＝ズーム。回した量に比例（deltaY=100 で ×1.15＝約1段）・端数はため込む・min/max でクランプ。
+    //    ※ 合成イベントでは既定のスクロールが起きない（しかもここは CSS を剥がしている）ので、実際に枠が動くかは
+    //      本物の入力を使う test/trace-wheel-cdp.cjs と trace-firstview-probe（手のひら）で測る。
+    TraceApp.reset(12, 4); TraceApp.setTool('pen'); TraceApp.zoomReset100();
     var z0 = TraceApp.getZoom();
-    wheelAt(6, 2, -100); var zIn = TraceApp.getZoom(); checks.o_wheel_in = zIn > z0;
-    wheelAt(6, 2, 100); checks.o_wheel_out = TraceApp.getZoom() < zIn;
-    for (var wi = 0; wi < 40; wi++) wheelAt(6, 2, 100);
-    checks.o_zoom_clamped_min = TraceApp.getZoom() >= 4;
-    for (var wj = 0; wj < 40; wj++) wheelAt(6, 2, -100);
-    checks.o_zoom_clamped_max = TraceApp.getZoom() <= 28;
+    var evPlain = wheelAt(6, 2, 100);
+    checks.o_plain_wheel_no_zoom = TraceApp.getZoom() === z0 && evPlain.defaultPrevented === false;   // 旧 o_wheel_out の置き換え
+    var evShift = wheelAt(6, 2, 100, { shift: true }), evDx = wheelAt(6, 2, 0, { dx: 100 });
+    checks.o_shift_and_dx_no_zoom = TraceApp.getZoom() === z0 && !evShift.defaultPrevented && !evDx.defaultPrevented;
+    var evCtrl = wheelAt(6, 2, -100, { ctrl: true }); var zIn = TraceApp.getZoom();
+    checks.o_ctrl_wheel_one_step = evCtrl.defaultPrevented === true && Math.abs(TraceApp.getZoomF() - z0 * 1.15) < 0.001 && zIn > z0 && zIn <= Math.round(z0 * 1.15);   // 旧 o_wheel_in の置き換え
+    wheelAt(6, 2, 100, { ctrl: true });
+    checks.o_ctrl_wheel_back = TraceApp.getZoom() === z0 && Math.abs(TraceApp.getZoomF() - z0) < 0.001;
+    var evLine = wheelAt(6, 2, -3, { ctrl: true, mode: 1 });                              // 行単位（Firefox のマウス1ノッチ＝3行）
+    checks.o_ctrl_wheel_lines = evLine.defaultPrevented && TraceApp.getZoomF() > z0 * 1.14 && TraceApp.getZoomF() < z0 * 1.16;
+    // ピンチ相当（ctrlKey・deltaY=2 を20回）: 少しずつ（端まで飛ばない）＋小さな入力が消えない（端数をため込む）
+    TraceApp.zoomReset100();
+    for (var pi = 0; pi < 20; pi++) wheelAt(6, 2, -2, { ctrl: true });
+    checks.o_pinch_in_gentle = TraceApp.getZoom() === z0 + 1 && TraceApp.getZoomF() > z0 * 1.05 && TraceApp.getZoomF() < z0 * 1.06;   // 旧版は20回で28（上限）まで飛んだ
+    TraceApp.zoomReset100();
+    for (var pj = 0; pj < 20; pj++) wheelAt(6, 2, 2, { ctrl: true });
+    checks.o_pinch_out_gentle = TraceApp.getZoom() === z0 - 1;
+    TraceApp.zoomReset100();
+    for (var pk = 0; pk < 20; pk++) wheelAt(6, 2, -0.4, { ctrl: true });                 // 1回では整数の倍率が変わらない量でも
+    checks.o_tiny_deltas_accumulate = TraceApp.getZoomF() > z0 * 1.01 && TraceApp.getZoomF() < z0 * 1.012;
+    for (var wi = 0; wi < 40; wi++) wheelAt(6, 2, 100, { ctrl: true });
+    checks.o_zoom_clamped_min = TraceApp.getZoom() === 4;
+    wheelAt(6, 2, -100, { ctrl: true });
+    checks.o_min_no_dead_zone = TraceApp.getZoom() === 5;                                  // 端で回しすぎても戻す時にすぐ効く
+    for (var wj = 0; wj < 40; wj++) wheelAt(6, 2, -100, { ctrl: true });
+    checks.o_zoom_clamped_max = TraceApp.getZoom() === 28;
+    // 「下絵移動」ツール中のホイール＝下絵の拡縮（#12 からの動きのまま・倍率は変えない）。Space 押下中は下絵拡縮にしない（今のまま）。
+    TraceApp.reset(40, 30); TraceApp.zoomReset100(); TraceApp.setUnderlayTest(200, 120, 1);
+    TraceApp.setTool('underlay');
+    var us0 = TraceApp.underlayWorld().scale, zu0 = TraceApp.getZoom();
+    var evU = wheelAt(5, 5, -100);
+    checks.o_underlay_wheel_scales = evU.defaultPrevented === true && Math.abs(TraceApp.underlayWorld().scale - us0 * 1.1) < 1e-9 && TraceApp.getZoom() === zu0;
+    var us1 = TraceApp.underlayWorld().scale;
+    key(' '); var evUS = wheelAt(5, 5, -100); keyup(' ');
+    checks.o_underlay_space_kept = evUS.defaultPrevented === false && TraceApp.underlayWorld().scale === us1 && TraceApp.getZoom() === zu0;
+    TraceApp.setTool('pen');
 
     // P. Esc で既定ツール（ペン）へ戻る
     TraceApp.reset(12, 4); TraceApp.setTool('rect');
@@ -242,8 +277,8 @@ function runSmoke() {
     key('f');                                             // 全画面ON
     checks.s17_on_after_f = document.body.className.indexOf('focus-mode') >= 0 && TraceApp.focusMode() === true;
     key('e'); checks.s17_tool_in_focus = TraceApp.getTool() === 'eraser';        // 全画面中もツールショートカット有効
-    var zf0 = TraceApp.getZoom(); wheelAt(6, 2, -100);
-    checks.s17_zoom_in_focus = TraceApp.getZoom() > zf0;                          // 全画面中もホイールズーム有効
+    var zf0 = TraceApp.getZoom(); wheelAt(6, 2, -100, { ctrl: true });            // R13: ズームは Ctrl+ホイール（Ctrl なしは移動）
+    checks.s17_zoom_in_focus = TraceApp.getZoom() > zf0;                          // 全画面中も Ctrl+ホイールのズーム有効
     key('Escape');                                        // Esc=全画面解除のみ・ツールは保持
     checks.s17_off_after_esc = TraceApp.focusMode() === false;
     checks.s17_tool_kept_after_esc = TraceApp.getTool() === 'eraser';
@@ -257,7 +292,8 @@ function runSmoke() {
     checks.s20_no_floating_palette = !document.getElementById('focus-tools') && document.querySelectorAll('.ft-btn').length === 0;   // 旧フローティングは撤去済み
     checks.s20_in_toolbar = !!document.querySelector('.canvas-toolbar #tool-picker');   // 元から場所を取っていた枠の中（方眼を新たに覆わない）
     var opts = $('tool-picker').options;
-    checks.s20_options_all_tools = opts.length === 7 && opts[0].value === 'pen' && $('tool-picker').querySelector('option[value=eraser]') !== null;
+    checks.s20_options_all_tools = opts.length === 8 && opts[0].value === 'pen' && $('tool-picker').querySelector('option[value=eraser]') !== null &&
+      opts[7].value === 'hand';   // R13 で「移動（手のひら）」を足して 7→8
     checks.s20_option_labels = /ペン/.test(opts[0].textContent) && /P/.test(opts[0].textContent);   // ツール名＋キー併記
     checks.s20_value_is_current = $('tool-picker').value === 'pen';                    // 選択中＝現在ツール（旧 cur-tool-name の役割）
     // 通常モード: 選択でツールが切り替わり、実際に塗れる／消せる
@@ -353,6 +389,73 @@ function runSmoke() {
       TraceApp.ribbonAutoClosed() === false;
     checks.s28_ribbon_query = TraceApp.ribbonAutoQuery().indexOf('max-height: 600px') >= 0 && TraceApp.ribbonAutoQuery().indexOf('max-width: 960px') >= 0;   // ドライバはテンプレート文字列＝バックスラッシュ入りの正規表現は使わない（エスケープが消える）
     TraceApp.reset(12, 4); TraceApp.setTool('pen'); TraceApp.setActiveColor(ac28);        // 後続のテストに状態を持ち越さない
+
+    // ===== #30 R13 ズーム −／＋／全体（ツールの select と同じ段）と「移動（手のひら）」ツール（伎海FB 2026-12-11） =====
+    // ここはロジック（倍率・状態の一致・塗りが変わらない）。最初の画面に入るか・実際に枠が動くかは trace-firstview-probe と trace-wheel-cdp.cjs。
+    var ac30 = TraceApp.activeColorId();
+    TraceApp.reset(40, 30); TraceApp.setTool('pen'); TraceApp.zoomReset100();
+    checks.s30_zoom_btns_exist = !!$('qt-zoom-out') && !!$('qt-zoom-in') && !!$('qt-zoom-fit');
+    checks.s30_zoom_btns_in_toolbar = !!document.querySelector('.canvas-toolbar #qt-zoom-in') && !!document.querySelector('.canvas-toolbar #qt-zoom-out') &&
+      !!document.querySelector('.canvas-toolbar #qt-zoom-fit');                          // ツールの select と同じ段（上の列に段を足さない）
+    checks.s30_zoom_btns_not_tools = !$('qt-zoom-in').hasAttribute('data-tool') && !$('qt-zoom-fit').hasAttribute('data-tool');   // 選択状態を持たない
+    var zb0 = TraceApp.getZoom();
+    click('qt-zoom-in'); var zb1 = TraceApp.getZoom();
+    checks.s30_zoom_in = zb1 === Math.round(zb0 * 1.25);                                 // 1段（×1.25）
+    click('qt-zoom-out');
+    checks.s30_zoom_out = TraceApp.getZoom() < zb1 && TraceApp.getZoom() === Math.round(zb1 * 0.8);
+    TraceApp.setZoom(27); click('qt-zoom-in'); var zAtMax = TraceApp.getZoom(); click('qt-zoom-in');
+    checks.s30_zoom_in_clamped = zAtMax === 28 && TraceApp.getZoom() === 28;               // 端の手前でも必ず1目・端で止まる
+    TraceApp.setZoom(5); click('qt-zoom-out'); var zAtMin = TraceApp.getZoom(); click('qt-zoom-out');
+    checks.s30_zoom_out_clamped = zAtMin === 4 && TraceApp.getZoom() === 4;
+    TraceApp.setZoom(25); click('qt-zoom-fit'); var zFitQt = TraceApp.getZoom();
+    TraceApp.setZoom(25); TraceApp.zoomFit();
+    checks.s30_zoom_fit_same = zFitQt === TraceApp.getZoom();                              // 全体＝既存 zoomFit
+    TraceApp.setZoom(10); click('btn-zoom-in'); var zRb = TraceApp.getZoom();
+    TraceApp.setZoom(10); click('qt-zoom-in');
+    checks.s30_ribbon_same_step = zRb === TraceApp.getZoom();                              // リボンの −／＋も同じ動き（旧 ±2 を統一）
+    TraceApp.setZoom(15); wheelAt(3, 3, -40, { ctrl: true }); click('qt-zoom-in');
+    checks.s30_button_resets_fraction = TraceApp.getZoomF() === TraceApp.getZoom();       // ボタンの後は端数を持ち越さない
+    // 移動（手のひら）: 上の列・左パネル・select・キー（G / 8）のどこで選んでも全部の場所がそろう
+    TraceApp.reset(12, 4); TraceApp.setTool('pen'); TraceApp.setActiveColor('r01');
+    md(0, 0); mm(3, 0); mu(3, 0);                                                          // 4目塗っておく
+    checks.s30_hand_exists = !!$('qt-hand') && !!$('tool-hand') && !!$('tool-picker').querySelector('option[value=hand]') &&
+      /移動/.test($('qt-hand').textContent) && /手のひら/.test($('tool-hand').textContent);
+    function handSynced() {
+      return TraceApp.getTool() === 'hand' && $('tool-picker').value === 'hand' && $('tool-hand').classList.contains('active') &&
+        qtLit('hand') && !qtLit('pen') && !qtLit('eraser') && !$('tool-pen').classList.contains('active') &&
+        document.querySelectorAll('.tool-btn.active').length === 1;
+    }
+    click('qt-hand');
+    checks.s30_hand_click_synced = handSynced();
+    checks.s30_hand_cursor_grab = TraceApp.svg().classList.contains('mode-pan');
+    var cellsBefore = JSON.stringify(TraceApp.getDoc().cells), undoBefore = $('btn-undo').disabled;
+    md(1, 0); var handPanning = TraceApp.isPanning(); mm(8, 2); mu(8, 2);                  // 塗られたマスの上からドラッグ
+    checks.s30_hand_drag_pans = handPanning === true && TraceApp.isPanning() === false;
+    checks.s30_hand_drag_cells_same = JSON.stringify(TraceApp.getDoc().cells) === cellsBefore && TraceApp.cellCount() === 4;
+    md(10, 3); mm(11, 3); mu(11, 3);                                                       // 空のマスの上でも塗らない
+    checks.s30_hand_no_paint_empty = TraceApp.cellCount() === 4 && TraceApp.cellAt(10, 3) === null && $('btn-undo').disabled === undoBefore;
+    TraceApp.setActiveColor('b01'); mdAlt(1, 0);                                           // Alt+クリックのスポイトは手のひら中も効く
+    checks.s30_hand_alt_eyedropper = TraceApp.activeColorId() === 'r01' && TraceApp.getTool() === 'hand';
+    key('Escape');
+    checks.s30_esc_to_pen = TraceApp.getTool() === 'pen' && qtLit('pen') && !qtLit('hand') && $('tool-picker').value === 'pen';   // Esc＝ペンへ（今のまま）
+    key('g'); checks.s30_key_g = handSynced();
+    key('p'); key('8'); checks.s30_key_8 = handSynced();
+    var uvis0 = TraceApp.underlayVisible(); key('h');
+    checks.s30_h_still_underlay = TraceApp.underlayVisible() === !uvis0 && TraceApp.getTool() === 'hand';   // H は下絵の表示のまま（衝突しない）
+    key('h');
+    click('tool-pen'); click('tool-hand'); checks.s30_left_btn = handSynced();
+    pick('pen'); pick('hand'); checks.s30_select_pick = handSynced();
+    click('qt-pen'); checks.s30_back_to_pen = TraceApp.getTool() === 'pen' && qtLit('pen') && !qtLit('hand') && !$('tool-hand').classList.contains('active');
+    // 全画面の中でも上の列の手のひらと −／＋／全体 が使える（押しても全画面は抜けない）
+    key('f');
+    click('qt-hand'); checks.s30_focus_hand = TraceApp.focusMode() === true && handSynced();
+    var zfo = TraceApp.getZoom(); click('qt-zoom-in'); var zfi = TraceApp.getZoom(); click('qt-zoom-out');
+    checks.s30_focus_zoom = zfi > zfo && TraceApp.getZoom() < zfi;
+    click('qt-zoom-fit');
+    checks.s30_focus_still_on = TraceApp.focusMode() === true && TraceApp.getTool() === 'hand';
+    key('Escape'); key('Escape');
+    checks.s30_focus_esc_twice = TraceApp.focusMode() === false && TraceApp.getTool() === 'pen';
+    TraceApp.reset(12, 4); TraceApp.setTool('pen'); TraceApp.zoomReset100(); TraceApp.setActiveColor(ac30);
 
     // ===== #18(a) 下絵の大きさスライダー（R4・world単位・中心保持・zoom非依存） =====
     TraceApp.reset(40, 30); TraceApp.zoomReset100(); TraceApp.setUnderlayTest(200, 120, 1);

@@ -10,6 +10,10 @@
      「見えて押せる」＝要素がビューポートに丸ごと入る かつ 中心点の elementFromPoint がその要素（＝何にも覆われていない）。
      全画面の中では、見えているペン→消しゴム→色を実際にクリックして、ツール・色の状態が
      左パネル／キャンバス上部バー／ツールの select の間で一致することも確かめる。
+     R13 #30（伎海FB 2026-12-11）: ズーム −／＋／全体（ツールの select と同じ段）と「移動（手のひら）」（上の列）も
+     6条件すべてで「最初の画面に丸ごと入り・覆われず押せる」を判定に含める（左パネル・リボンの同じ役割のボタンでは代替しない）。
+     キャンバスが見える高さの下限は 100px（R12 の 80px から引き上げ）。全画面の中では −／＋／全体／手のひらを実際に押して
+     効くこと（倍率が変わる・全体＝zoomFit と同じ・手のひらでドラッグすると枠が動いてマスは変わらない）も確かめる。
      ※ file:// の iframe の中身に触るため、Chrome は --allow-file-access-from-files を付けて起動する:
        chrome --headless=new --allow-file-access-from-files --window-size=1400,1000 --virtual-time-budget=20000 ^
          --dump-dom "file:///C:/dev/kogin-image-gen/test/trace-firstview-probe.html"
@@ -36,9 +40,14 @@
     pen:     ['qt-pen', 'tool-pen'],
     eraser:  ['qt-eraser', 'tool-eraser'],
     palette: ['qt-palette', 'palette'],
-    select:  ['tool-picker']
+    select:  ['tool-picker'],
+    // R13 #30 新しいボタンは上の2段にあること（代替なし）
+    zoomOut: ['qt-zoom-out'],
+    zoomIn:  ['qt-zoom-in'],
+    zoomFit: ['qt-zoom-fit'],
+    hand:    ['qt-hand']
   };
-  var MIN_CANVAS_PX = 80;   // キャンバスが最初の画面に「少なくとも」これだけ見えていること（縦px）
+  var MIN_CANVAS_PX = 100;  // キャンバスが最初の画面に「少なくとも」これだけ見えていること（縦px・R13 で 80→100）
   var out = document.getElementById('trace-harness-result');
   var detail = {}, checks = {};
 
@@ -100,7 +109,8 @@
     res.scrollY = win.scrollY;
     res.docScrollH = doc.documentElement.scrollHeight;
     res.firstView = best;   // 役割ごとに「最初の画面で見えて押せた」要素のid
-    res.ok = !!(best.pen && best.eraser && best.palette && visH >= MIN_CANVAS_PX && visW >= MIN_CANVAS_PX && win.scrollY === 0);
+    res.ok = !!(best.pen && best.eraser && best.palette && best.zoomOut && best.zoomIn && best.zoomFit && best.hand &&
+      visH >= MIN_CANVAS_PX && visW >= MIN_CANVAS_PX && win.scrollY === 0);
     return res;
   }
   function clickCenter(win, id) {
@@ -143,6 +153,30 @@
     c.keyE = toolSynced('eraser');
     doc.dispatchEvent(new win.KeyboardEvent('keydown', { key: 'p', bubbles: true, cancelable: true }));
     c.keyP = toolSynced('pen');
+    // R13 #30 −／＋／全体（実クリック）: 倍率が変わる・全体＝既存 zoomFit と同じ倍率
+    var z0 = A.getZoom();
+    clickCenter(win, fv.zoomIn); var zIn = A.getZoom();
+    clickCenter(win, fv.zoomOut); var zOut = A.getZoom();
+    c.zoomIn = zIn > z0; c.zoomOut = zOut < zIn;
+    A.setZoom(20); clickCenter(win, fv.zoomFit); var zFit = A.getZoom();
+    A.setZoom(20); A.zoomFit();
+    c.zoomFit = zFit === A.getZoom() && zFit < 20;
+    // 移動（手のひら）（実クリック）→ 全部の場所で選択状態が一致 → 方眼をドラッグすると枠が動き、マスは変わらない
+    clickCenter(win, fv.hand);
+    c.hand = toolSynced('hand') && !qtActive('pen') && !qtActive('eraser');
+    A.setZoom(20);                                   // 枠からはみ出す大きさにして、動かせる余地を作る
+    var wrap = doc.getElementById('canvas-wrap'); wrap.scrollLeft = 0; wrap.scrollTop = 0;
+    var wr = wrap.getBoundingClientRect(), vh = doc.documentElement.clientHeight;
+    var px = wr.left + wr.width / 2, py = (Math.max(wr.top, 0) + Math.min(wr.bottom, vh)) / 2;
+    var cells0 = A.cellCount(), ser0 = JSON.stringify(A.getDoc().cells);
+    var tgt = doc.elementFromPoint(px, py);
+    tgt.dispatchEvent(new win.MouseEvent('mousedown', { clientX: px, clientY: py, button: 0, bubbles: true, cancelable: true }));
+    win.dispatchEvent(new win.MouseEvent('mousemove', { clientX: px - 60, clientY: py - 40, buttons: 1, bubbles: true }));
+    win.dispatchEvent(new win.MouseEvent('mouseup', { clientX: px - 60, clientY: py - 40, bubbles: true }));
+    c.handDragScrolls = wrap.scrollLeft === 60 && wrap.scrollTop === 40;
+    c.handNoPaint = A.cellCount() === cells0 && JSON.stringify(A.getDoc().cells) === ser0;
+    c.handTarget = !!tgt && (tgt === A.svg() || A.svg().contains(tgt));
+    clickCenter(win, fv.pen);                         // 後片付け（ペンに戻す）
     c.stillFocus = A.focusMode() === true;
     return c;
   }
@@ -175,7 +209,8 @@
       await wait(200);
       var focus = measureAll(win, vw, vh);
       focus.focusMode = win.TraceApp.focusMode();
-      var sw = (focus.firstView.pen && focus.firstView.eraser && focus.firstView.palette) ? focusSwitching(win, focus.firstView) : { skipped: true };
+      var fvAll = focus.firstView;
+      var sw = (fvAll.pen && fvAll.eraser && fvAll.palette && fvAll.zoomIn && fvAll.zoomOut && fvAll.zoomFit && fvAll.hand) ? focusSwitching(win, fvAll) : { skipped: true };
       detail[key] = { viewport: vw + 'x' + vh, normal: normal, focus: focus, focusSwitch: sw };
       checks[key + '_normal'] = normal.ok;
       checks[key + '_focus'] = focus.ok && focus.focusMode === true;

@@ -6,7 +6,7 @@
 <title>こぎんトレース台エディタ（T0.5・仮）</title>
 <!-- ?v= はキャッシュバスター。GitHub Pages はJS/CSSをブラウザにキャッシュさせるため、
      更新を出したのに古いままの画面が出る事故（2026-08-06 R7）を防ぐ。改修のたびに上げる。 -->
-<link rel="stylesheet" href="css/editor.css?v=r12">
+<link rel="stylesheet" href="css/editor.css?v=r13">
 </head>
 <body>
 
@@ -122,6 +122,7 @@
         <button class="tool-btn" id="tool-rect" data-tool="rect" title="矩形選択［M / 5］"><span class="ico">⬚</span>矩形選択<span class="k">M</span></button>
         <button class="tool-btn" id="tool-break" data-tool="break" title="切れ目［B / 7］"><span class="ico">✂</span>切れ目<span class="k">B</span></button>
         <button class="tool-btn" id="tool-underlay" data-tool="underlay" title="下絵移動［U / 6］ホイールで下絵拡縮"><span class="ico">▨</span>下絵移動<span class="k">U</span></button>
+        <button class="tool-btn" id="tool-hand" data-tool="hand" title="移動（手のひら）［G / 8］ドラッグで図面を動かす（塗りは変わりません）"><span class="ico">✋</span>移動（手のひら）<span class="k">G</span></button>
       </div>
       <p class="hint" id="tool-tip">ドラッグで水平ラン。放すと確定。</p>
       <div class="undo-row">
@@ -186,9 +187,17 @@
       <!-- #20 ここは元から「現在のツール名」の表示に場所を取っていた枠。そのまま選択UIにする
            ＝方眼を新たに覆わない。.canvas-toolbar は body.focus-mode でも残るので全画面でも同じ場所・同じ操作。 -->
       <label class="tool-pick"><span class="tp-lbl">ツール</span>
-        <select id="tool-picker" title="ツールを選ぶ（キーボードは P/D/E/R/M/U/B）" aria-label="ツールを選ぶ"></select>
+        <select id="tool-picker" title="ツールを選ぶ（キーボードは P/D/E/R/M/U/B/G）" aria-label="ツールを選ぶ"></select>
       </label>
-      <span class="op-hint">ホイール=ズーム・Space/中ドラッグ=移動・Alt+クリック=スポイト・H=下絵ON/OFF・F=全画面・Esc=戻る</span>
+      <!-- #30 R13 図面のズーム −／＋／全体（伎海FB 2026-12-11）。ツールの select と同じ段の空き＝全画面でも通常でも同じ場所。
+           上の列（#quick-bar）に段を足さないので方眼の板が狭くならない（拡大200%の通常表示だけは幅が足りず、
+           右の「全画面」「設定パネル」が2段目に回る）。−／＋は見えている範囲の中心でズーム。押せる大きさは高さ44px。 -->
+      <div class="qt-zoom" id="qt-zoom" role="group" aria-label="図面の拡大・縮小">
+        <button type="button" class="qt-btn qt-zbtn qt-zsign" id="qt-zoom-out" title="図面を小さく表示（縮小）・Ctrl+ホイールでも" aria-label="縮小（図面を小さく表示）">−</button>
+        <button type="button" class="qt-btn qt-zbtn qt-zsign" id="qt-zoom-in" title="図面を大きく表示（拡大）・Ctrl+ホイールでも" aria-label="拡大（図面を大きく表示）">＋</button>
+        <button type="button" class="qt-btn qt-zbtn" id="qt-zoom-fit" title="図面の全体を表示" aria-label="図面の全体を表示">全体</button>
+      </div>
+      <span class="op-hint" title="ホイール=図面を上下に移動・Shift+ホイール=左右に移動・Ctrl+ホイール（タッチパッドはピンチ）=拡大縮小・Space+ドラッグ/中ボタンドラッグ/移動（手のひら）=図面を動かす・Alt+クリック=スポイト・H=下絵ON/OFF・F=全画面・Esc=戻る">ホイール=移動（Shift=左右）・Ctrl+ホイール=拡大縮小・Alt+クリック=スポイト・H=下絵・F=全画面・Esc=戻る</span>
       <span class="spacer"></span>
       <button class="btn-ghost" id="btn-focus-toggle" title="キャンバスだけの全画面表示（F キー・Esc で戻る）">⛶ 全画面</button>
       <button class="btn-ghost" id="btn-toggle-right" title="右パネルの表示/格納">⚙ 設定パネル</button>
@@ -197,10 +206,13 @@
          上部バー（ツールの select）のすぐ下＝全画面でも通常でも同じ場所に、ペン・消しゴム・糸色を並べる。
          方眼の上には浮かせない（#20 の裁定＝方眼を新たに覆わない）。押せる大きさは高さ44px。
          状態は左パネルのボタン・ツールの select・左の糸色と常に一致（setTool / setActiveColor が全部そろえる）。 -->
-    <div class="quick-bar" id="quick-bar" role="toolbar" aria-label="ペン・消しゴム・糸色">
+    <!-- #30 R13 ペン・消しゴムの隣に「移動（手のひら）」＝選んでいる間は図面を左ドラッグで動かせる道具。
+         キーボードを使わない人も、全画面・拡大表示のままで図面を動かせる。状態は setTool が左パネル・select と一緒にそろえる。 -->
+    <div class="quick-bar" id="quick-bar" role="toolbar" aria-label="ペン・消しゴム・移動・糸色">
       <div class="qt-tools">
         <button type="button" class="qt-btn" id="qt-pen" data-tool="pen" aria-pressed="false" title="ペン（塗り）［P］"><span class="ico">✏</span>ペン</button>
         <button type="button" class="qt-btn" id="qt-eraser" data-tool="eraser" aria-pressed="false" title="消しゴム［E］"><span class="ico">⌫</span>消しゴム</button>
+        <button type="button" class="qt-btn" id="qt-hand" data-tool="hand" aria-pressed="false" title="移動（手のひら）［G］ドラッグで図面を動かす（塗りは変わりません）"><span class="ico">✋</span>移動</button>
       </div>
       <div class="qt-colors">
         <span class="tp-lbl">糸色</span>
@@ -293,15 +305,15 @@
   </div>
 </div>
 
-<script src="js/image-loader.js?v=r12"></script>
-<script src="js/sample.js?v=r12"></script>
-<script src="js/trace-config.js?v=r12"></script>
-<script src="js/trace-state.js?v=r12"></script>
-<script src="js/trace-library.js?v=r12"></script>
-<script src="js/trace-validate.js?v=r12"></script>
-<script src="js/trace-render.js?v=r12"></script>
-<script src="js/trace-chart.js?v=r12"></script>
-<script src="js/trace-paper.js?v=r12"></script>
-<script src="js/trace-app.js?v=r12"></script>
+<script src="js/image-loader.js?v=r13"></script>
+<script src="js/sample.js?v=r13"></script>
+<script src="js/trace-config.js?v=r13"></script>
+<script src="js/trace-state.js?v=r13"></script>
+<script src="js/trace-library.js?v=r13"></script>
+<script src="js/trace-validate.js?v=r13"></script>
+<script src="js/trace-render.js?v=r13"></script>
+<script src="js/trace-chart.js?v=r13"></script>
+<script src="js/trace-paper.js?v=r13"></script>
+<script src="js/trace-app.js?v=r13"></script>
 </body>
 </html>

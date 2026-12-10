@@ -3,6 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <!-- #17 全画面（フォーカス）モードの CSS 実効を getComputedStyle で検証する軽量プローブ。
+     （R12 でペン/消しゴム/糸色、R13 #30 でズーム −／＋／全体・移動（手のひら）・枠の overscroll を追加）
      gen-editor-smoke はロジック非依存のため CSS を剥がす＝display:none の実効はそこでは測れない。
      ここでは本物の css/editor.css を読み込み、body.focus-mode で
      ヘッダ/リボン/左右パネルが display:none・.ws が1カラムになることを実測する。
@@ -20,6 +21,12 @@
       <label class="tool-pick"><span class="tp-lbl">ツール</span>
         <select id="tool-picker"><option value="pen">ペン（塗り）［P］</option><option value="eraser">消しゴム［E］</option></select>
       </label>
+      <!-- #30 R13 ズーム −／＋／全体（ツールの select と同じ段） -->
+      <div class="qt-zoom" id="qt-zoom">
+        <button class="qt-btn qt-zbtn qt-zsign" id="qt-zoom-out">−</button>
+        <button class="qt-btn qt-zbtn qt-zsign" id="qt-zoom-in">＋</button>
+        <button class="qt-btn qt-zbtn" id="qt-zoom-fit">全体</button>
+      </div>
       <span class="spacer"></span>
       <button class="btn-ghost" id="btn-focus-toggle">⛶ 全画面</button>
     </div>
@@ -28,6 +35,7 @@
       <div class="qt-tools">
         <button class="qt-btn active" id="qt-pen" data-tool="pen" aria-pressed="true"><span class="ico">✏</span>ペン</button>
         <button class="qt-btn" id="qt-eraser" data-tool="eraser" aria-pressed="false"><span class="ico">⌫</span>消しゴム</button>
+        <button class="qt-btn" id="qt-hand" data-tool="hand" aria-pressed="false"><span class="ico">✋</span>移動</button>
       </div>
       <div class="qt-colors"><span class="tp-lbl">糸色</span>
         <div class="qt-palette" id="qt-palette">
@@ -70,6 +78,21 @@ function run() {
     checks.qt_sw_active_border = parseFloat(swOnS.borderTopWidth) >= 3 && swOnS.borderTopColor !== swOffS.borderTopColor && swOnS.boxShadow !== 'none';
     checks.qt_sw_active_check = /✓/.test(getComputedStyle(swOn, '::after').content) && !/✓/.test(getComputedStyle(swOff, '::after').content);
     checks.normal_canvas_wrap_maxh_kept = getComputedStyle(document.getElementById('cw')).maxHeight !== 'none';   // 通常表示の板の高さ上限は従来どおり
+    // #30 R13 ズーム −／＋／全体と移動（手のひら）: R12 と同じ高さ44px・手のひらの選択中はペン/消しゴムと同じ見た目
+    function hgt(id) { return document.getElementById(id).getBoundingClientRect().height; }
+    function wid(id) { return document.getElementById(id).getBoundingClientRect().width; }
+    checks.r13_zoom_btn_tap = ['qt-zoom-out', 'qt-zoom-in', 'qt-zoom-fit'].every(function (id) { return hgt(id) >= 44 && wid(id) >= 44; });
+    checks.r13_hand_btn_tap = hgt('qt-hand') >= 44 && Math.abs(hgt('qt-hand') - hgt('qt-pen')) < 0.5;
+    var handEl = document.getElementById('qt-hand'), penS = getComputedStyle(document.getElementById('qt-pen'));
+    var handOff = getComputedStyle(handEl).backgroundColor;
+    handEl.classList.add('active');
+    var handOnS = getComputedStyle(handEl);
+    checks.r13_hand_active_like_pen = handOnS.backgroundColor === penS.backgroundColor && handOnS.borderTopColor === penS.borderTopColor &&
+      handOnS.boxShadow === penS.boxShadow && handOnS.backgroundColor !== handOff;
+    handEl.classList.remove('active');
+    checks.r13_zoom_btn_no_selected_look = getComputedStyle(document.getElementById('qt-zoom-in')).backgroundColor === getComputedStyle(document.getElementById('qt-eraser')).backgroundColor;
+    checks.r13_toolbar_wraps = getComputedStyle(document.querySelector('.canvas-toolbar')).flexWrap === 'wrap';   // 幅が足りない時は「全画面」「設定パネル」が2段目へ
+    checks.r13_wrap_overscroll_contain = getComputedStyle(document.getElementById('cw')).overscrollBehaviorY === 'contain';   // 枠の端でページ全体を動かさない
     // 全画面時: focus-mode でヘッダ・リボン・左右パネルが display:none、.ws は1カラム
     document.body.classList.add('focus-mode');
     checks.focus_header_hidden = disp('.ed-header') === 'none';
@@ -92,6 +115,11 @@ function run() {
     checks.focus_canvas_wrap_shown = wrapS.display !== 'none';
     // #28 R12 全画面でもペン・消しゴム・糸色が残り、浮かせない（流れの中＝方眼を覆わない）
     checks.focus_quickbar_shown = disp('#quick-bar') !== 'none' && disp('#qt-pen') !== 'none' && disp('#qt-eraser') !== 'none' && disp('#qt-palette') !== 'none';
+    // #30 R13 全画面でもズーム −／＋／全体・手のひらが残り、浮かせない
+    checks.focus_r13_zoom_hand_shown = ['qt-zoom-out', 'qt-zoom-in', 'qt-zoom-fit', 'qt-hand'].every(function (id) {
+      var cs = getComputedStyle(document.getElementById(id)); return cs.display !== 'none' && cs.position === 'static';
+    }) && hgt('qt-zoom-in') >= 44;
+    checks.focus_r13_overscroll_contain = getComputedStyle(document.getElementById('cw')).overscrollBehaviorY === 'contain';
     checks.focus_quickbar_in_flow = getComputedStyle(document.getElementById('quick-bar')).position === 'static' &&
       getComputedStyle(document.getElementById('qt-pen')).position === 'static' && getComputedStyle(swOn).position === 'static';
     // 全画面の板は「画面の高さ − 上のバー」を使う（決め打ちの max-height をやめた＝バーが2段でも画面の下にはみ出さない）
