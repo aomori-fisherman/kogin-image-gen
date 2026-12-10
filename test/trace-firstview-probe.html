@@ -14,6 +14,12 @@
      6条件すべてで「最初の画面に丸ごと入り・覆われず押せる」を判定に含める（左パネル・リボンの同じ役割のボタンでは代替しない）。
      キャンバスが見える高さの下限は 100px（R12 の 80px から引き上げ）。全画面の中では −／＋／全体／手のひらを実際に押して
      効くこと（倍率が変わる・全体＝zoomFit と同じ・手のひらでドラッグすると枠が動いてマスは変わらない）も確かめる。
+     R14 #31/#32（伎海FB 2026-12-11「方眼の上のボタン類が大きすぎて方眼を圧迫してない？」）: タブとアドレスバーの分を引いた3サイズ
+     （1366×657／911×438／683×328）を足した9条件で、取消・やり直し・ツールの select・全画面ボタン・（通常表示では）「☰ ツール欄」
+     「▾ メニュー」も最初の画面に丸ごと入り押せること、上の段のボタンと色見本が高さ40px以上、方眼の見える高さが R14 の線
+     （通常の150%/200%系は R13＋40px 以上・全画面は R13 以上・全画面100%は上の段が1段）を満たすこと、小さい画面で左のツール欄が
+     自動で畳まれていることを判定に含める。全画面の中では上の段の取消・やり直しを実際に押して効くことも確かめる。
+     リサイズ節には左のツール欄の自動で畳む／手で開けたものは勝手に畳まない／自動で畳んだものだけ大きく戻すと開き直す、を足した。
      ※ file:// の iframe の中身に触るため、Chrome は --allow-file-access-from-files を付けて起動する:
        chrome --headless=new --allow-file-access-from-files --window-size=1400,1000 --virtual-time-budget=20000 ^
          --dump-dom "file:///C:/dev/kogin-image-gen/test/trace-firstview-probe.html"
@@ -29,10 +35,17 @@
 <div id="trace-harness-result">PENDING</div>
 <script>
 (function () {
+  // R14: minN/minF＝方眼の見える高さの下限（通常／全画面・px）。R13 の実測（通常 415/302/164・タブ分 304/228/108、
+  //   全画面 616/368/240・タブ分 505/294/184）から、通常の拡大150%/200%系は＋40px、それ以外は R13 以上。
+  //   leftAuto＝通常表示で左のツール欄が自動で畳まれているべきか（リボンと同じ条件 (max-height:600px),(max-width:960px)）。
+  //   oneRowF＝全画面で上の段が1段に収まるべきか（全画面100%）。
   var SIZES = [
-    { w: 1366, h: 768, label: '100%' },
-    { w: 911,  h: 512, label: '150%' },
-    { w: 683,  h: 384, label: '200%' },
+    { w: 1366, h: 768, label: '100%', minN: 415, minF: 616, leftAuto: false, oneRowF: true },
+    { w: 911,  h: 512, label: '150%', minN: 342, minF: 368, leftAuto: true },
+    { w: 683,  h: 384, label: '200%', minN: 204, minF: 240, leftAuto: true },
+    { w: 1366, h: 657, label: '100%tab', minN: 304, minF: 505, leftAuto: false, oneRowF: true },   // タブとアドレスバーの分を引いた高さ
+    { w: 911,  h: 438, label: '150%tab', minN: 268, minF: 294, leftAuto: true },
+    { w: 683,  h: 328, label: '200%tab', minN: 148, minF: 184, leftAuto: true },
     { w: 1093, h: 614, label: '125%' }   // 参考（依頼の3サイズの外。リボンを畳まない側の境目の確認）
   ];
   // 同じ役割の要素の候補（先頭＝R12 のキャンバス上部バー／後ろ＝従来の左パネル）。どれか1つが見えて押せればよい。
@@ -45,8 +58,16 @@
     zoomOut: ['qt-zoom-out'],
     zoomIn:  ['qt-zoom-in'],
     zoomFit: ['qt-zoom-fit'],
-    hand:    ['qt-hand']
+    hand:    ['qt-hand'],
+    // R14 #32 取消・やり直しも上の段に（代替なし）／全画面ボタン／（通常表示のみ）ヘッダーの「☰ ツール欄」「▾ メニュー」
+    undo:    ['qt-undo'],
+    redo:    ['qt-redo'],
+    focusBtn: ['btn-focus-toggle'],
+    leftToggle: ['btn-left-toggle'],
+    menu:    ['btn-ribbon-toggle']
   };
+  var TAP_IDS = ['qt-zoom-out', 'qt-zoom-in', 'qt-zoom-fit', 'qt-pen', 'qt-eraser', 'qt-hand', 'qt-undo', 'qt-redo', 'tool-picker', 'btn-focus-toggle'];
+  var TAP_MIN = 40;         // R14 上の段のボタンと色見本の高さの下限（44→40・これより小さくしない）
   var MIN_CANVAS_PX = 100;  // キャンバスが最初の画面に「少なくとも」これだけ見えていること（縦px・R13 で 80→100）
   var out = document.getElementById('trace-harness-result');
   var detail = {}, checks = {};
@@ -88,7 +109,7 @@
     m.swatches = sws.length; m.allSwatchesInViewAndHit = allIn; m.swatchMinH = sws.length ? minH : 0;
     return m;
   }
-  function measureAll(win, vw, vh) {
+  function measureAll(win, vw, vh, focusExpected) {
     var doc = win.document, res = {}, best = {};
     for (var k in CANDS) {
       res[k] = {};
@@ -109,8 +130,18 @@
     res.scrollY = win.scrollY;
     res.docScrollH = doc.documentElement.scrollHeight;
     res.firstView = best;   // 役割ごとに「最初の画面で見えて押せた」要素のid
-    res.ok = !!(best.pen && best.eraser && best.palette && best.zoomOut && best.zoomIn && best.zoomFit && best.hand &&
-      visH >= MIN_CANVAS_PX && visW >= MIN_CANVAS_PX && win.scrollY === 0);
+    // R14 上の段の押せる高さ（ボタン・select・色見本）と段数（上の段の高さ）
+    var tapMin = 1e9;
+    TAP_IDS.forEach(function (id) { var el = doc.getElementById(id); if (el) tapMin = Math.min(tapMin, el.getBoundingClientRect().height); });
+    if (res.palette && res.palette['qt-palette']) tapMin = Math.min(tapMin, res.palette['qt-palette'].swatchMinH);
+    var trEl = doc.getElementById('top-rows'), trH = trEl ? trEl.getBoundingClientRect().height : 0;
+    res.tapMinH = r1(tapMin); res.topRowsH = r1(trH); res.topRows = trH <= TAP_MIN + 1 ? 1 : (trH <= 2 * TAP_MIN + 6 ? 2 : 3);
+    res.leftCollapsed = !!(win.TraceApp && win.TraceApp.leftCollapsed && win.TraceApp.leftCollapsed());
+    var need = ['pen', 'eraser', 'palette', 'zoomOut', 'zoomIn', 'zoomFit', 'hand', 'select', 'undo', 'redo', 'focusBtn'];
+    if (!focusExpected) need = need.concat(['leftToggle', 'menu']);   // 全画面はヘッダーを出さない（R11 から）
+    res.missing = need.filter(function (k) { return !best[k]; });
+    res.ok = res.missing.length === 0 && tapMin >= TAP_MIN &&
+      visH >= MIN_CANVAS_PX && visW >= MIN_CANVAS_PX && win.scrollY === 0;
     return res;
   }
   function clickCenter(win, id) {
@@ -176,7 +207,17 @@
     c.handDragScrolls = wrap.scrollLeft === 60 && wrap.scrollTop === 40;
     c.handNoPaint = A.cellCount() === cells0 && JSON.stringify(A.getDoc().cells) === ser0;
     c.handTarget = !!tgt && (tgt === A.svg() || A.svg().contains(tgt));
-    clickCenter(win, fv.pen);                         // 後片付け（ペンに戻す）
+    // R14 #32 全画面の中で上の段の取消・やり直し（実クリック）: ペンで1目塗る→取消で消える→やり直しで戻る
+    clickCenter(win, fv.pen);
+    A.setZoom(20); wrap.scrollLeft = 0; wrap.scrollTop = 0;
+    var p0 = A.cellClientPoint(1, 1), n0 = A.cellCount();
+    var tg = doc.elementFromPoint(p0.clientX, p0.clientY);
+    tg.dispatchEvent(new win.MouseEvent('mousedown', { clientX: p0.clientX, clientY: p0.clientY, button: 0, bubbles: true, cancelable: true }));
+    win.dispatchEvent(new win.MouseEvent('mouseup', { clientX: p0.clientX, clientY: p0.clientY, bubbles: true }));
+    var nPaint = A.cellCount();
+    clickCenter(win, fv.undo); var nUndo = A.cellCount();
+    clickCenter(win, fv.redo); var nRedo = A.cellCount();
+    c.undoRedo = nPaint === n0 + 1 && nUndo === n0 && nRedo === n0 + 1;
     c.stillFocus = A.focusMode() === true;
     return c;
   }
@@ -203,41 +244,72 @@
       var win = f.contentWindow, doc = win.document;
       if (!win.TraceApp) { detail[key] = { error: 'TraceApp未定義' }; allOk = false; continue; }
       var vw = doc.documentElement.clientWidth, vh = doc.documentElement.clientHeight;
-      var normal = measureAll(win, vw, vh);
+      var normal = measureAll(win, vw, vh, false);
       // 全画面へ（F キー相当。ボタンが見えていればボタンで）
       doc.dispatchEvent(new win.KeyboardEvent('keydown', { key: 'f', bubbles: true, cancelable: true }));
       await wait(200);
-      var focus = measureAll(win, vw, vh);
+      var focus = measureAll(win, vw, vh, true);
       focus.focusMode = win.TraceApp.focusMode();
       var fvAll = focus.firstView;
-      var sw = (fvAll.pen && fvAll.eraser && fvAll.palette && fvAll.zoomIn && fvAll.zoomOut && fvAll.zoomFit && fvAll.hand) ? focusSwitching(win, fvAll) : { skipped: true };
+      var sw = (fvAll.pen && fvAll.eraser && fvAll.palette && fvAll.zoomIn && fvAll.zoomOut && fvAll.zoomFit && fvAll.hand && fvAll.undo && fvAll.redo) ? focusSwitching(win, fvAll) : { skipped: true };
       detail[key] = { viewport: vw + 'x' + vh, normal: normal, focus: focus, focusSwitch: sw };
       checks[key + '_normal'] = normal.ok;
       checks[key + '_focus'] = focus.ok && focus.focusMode === true;
       checks[key + '_focus_switch'] = !sw.skipped && Object.keys(sw).every(function (k) { return sw[k]; });
+      // R14 方眼の見える高さの線・小さい画面で左のツール欄が自動で畳まれている・全画面100%は上の段が1段
+      if (sz.minN != null) {
+        var lines = { normalVisH: normal.canvas.visibleH >= sz.minN, focusVisH: focus.canvas.visibleH >= sz.minF,
+          leftAuto: normal.leftCollapsed === sz.leftAuto, focusOneRow: !sz.oneRowF || focus.topRows === 1 };
+        detail[key].r14Lines = { minN: sz.minN, minF: sz.minF, normalVisH: normal.canvas.visibleH, focusVisH: focus.canvas.visibleH,
+          normalRows: normal.topRows, focusRows: focus.topRows, leftCollapsed: normal.leftCollapsed, pass: lines };
+        checks[key + '_r14_lines'] = Object.keys(lines).every(function (k) { return lines[k]; });
+      }
       doc.dispatchEvent(new win.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
     }
     // ブラウザ拡大を「開いた後で」変えた時（拡大→縮小）のリボン自動開閉。iframe の大きさを変える＝ビューポートが変わる。
     var rz = {};
     var fr = await loadFrame({ w: 1366, h: 768 }); await wait(400);
     var rw = fr.contentWindow, RA = rw.TraceApp;
-    rz.open100 = RA.ribbonCollapsed() === false;
+    var rd = rw.document;
+    function ariaOf(id) { return rd.getElementById(id).getAttribute('aria-expanded'); }
+    function both(fn) { rd.getElementById('btn-ribbon-toggle').click(); rd.getElementById('btn-left-toggle').click(); }
+    rz.open100 = RA.ribbonCollapsed() === false && RA.leftCollapsed() === false;
     var framesRan = await resizeTo(fr, 911, 512);
-    var diag150 = { iw: rw.innerWidth, ih: rw.innerHeight, mq: rw.matchMedia(RA.ribbonAutoQuery()).matches, collapsed: RA.ribbonCollapsed(), auto: RA.ribbonAutoClosed() };
-    rz.autoClose150 = RA.ribbonCollapsed() === true && RA.ribbonAutoClosed() === true &&
-      rw.document.getElementById('btn-ribbon-toggle').getAttribute('aria-expanded') === 'false';
-    var m150 = measureAll(rw, rw.document.documentElement.clientWidth, rw.document.documentElement.clientHeight);
+    var diag150 = { iw: rw.innerWidth, ih: rw.innerHeight, mq: rw.matchMedia(RA.ribbonAutoQuery()).matches, collapsed: RA.ribbonCollapsed(), auto: RA.ribbonAutoClosed(),
+      left: RA.leftCollapsed(), leftAuto: RA.leftAutoClosed() };
+    rz.autoClose150 = RA.ribbonCollapsed() === true && RA.ribbonAutoClosed() === true && ariaOf('btn-ribbon-toggle') === 'false';
+    rz.leftAutoClose150 = RA.leftCollapsed() === true && RA.leftAutoClosed() === true && ariaOf('btn-left-toggle') === 'false';   // R14
+    var m150 = measureAll(rw, rd.documentElement.clientWidth, rd.documentElement.clientHeight, false);
     rz.toolsInView150 = m150.ok;
-    rw.document.getElementById('btn-ribbon-toggle').click();          // 手で開ける（畳んだ後も戻せる）
-    rz.manualOpen150 = RA.ribbonCollapsed() === false && rw.document.getElementById('btn-ribbon-toggle').getAttribute('aria-expanded') === 'true';
-    rw.document.getElementById('btn-ribbon-toggle').click();          // 手で畳む
+    rz.canvasGrew150 = m150.canvas.visibleH >= 342;                    // R14 畳んだ後に開いた画面でも方眼の線を満たす（R13 302＋40）
+    rd.getElementById('btn-left-toggle').click();                      // 左のツール欄を手で開ける（畳んだ後も戻せる）
+    rz.leftManualOpen150 = RA.leftCollapsed() === false && ariaOf('btn-left-toggle') === 'true' &&
+      rd.querySelector('.ws-left').getBoundingClientRect().width > 0;
+    // 開いた左のツール欄のボタンで選んでも、上の段・select とそろう（開いた時も状態が一致）
+    clickCenter(rw, 'tool-eraser');
+    rz.leftOpenSynced = RA.getTool() === 'eraser' && rd.getElementById('tool-picker').value === 'eraser' &&
+      rd.getElementById('qt-eraser').classList.contains('active') && rd.getElementById('tool-eraser').classList.contains('active');
+    clickCenter(rw, 'qt-pen');
+    rd.getElementById('btn-ribbon-toggle').click();                    // リボンも手で開ける
+    rz.manualOpen150 = RA.ribbonCollapsed() === false && ariaOf('btn-ribbon-toggle') === 'true';
+    await resizeTo(fr, 683, 384);                                       // 小さいまま（区切りをまたがない）＝手で開けたものは勝手に畳まない
+    rz.leftManualOpenKept200 = RA.leftCollapsed() === false && RA.ribbonCollapsed() === false;
+    rd.getElementById('btn-ribbon-toggle').click();                    // リボンだけ手で畳む（左のツール欄は開いたまま）
+    await frames(rw, 2);
+    var m200open = measureAll(rw, rd.documentElement.clientWidth, rd.documentElement.clientHeight, false);
+    rz.openLayoutUsable200 = m200open.canvas.visibleH >= MIN_CANVAS_PX && m200open.canvas.visibleW >= MIN_CANVAS_PX && m200open.missing.length === 0;   // 開いても方眼と上の段は使える
+    detail.resizeOpen200 = { canvas: m200open.canvas, missing: m200open.missing, topRows: m200open.topRows, topRowsH: m200open.topRowsH };
+    rd.getElementById('btn-left-toggle').click();                      // 左のツール欄も手で畳む（＝両方とも手で畳んだ）
     await resizeTo(fr, 1366, 768);
     rz.manualCloseKept100 = RA.ribbonCollapsed() === true;            // 手で畳んだものは勝手に開かない
-    rw.document.getElementById('btn-ribbon-toggle').click();          // 開く
+    rz.leftManualCloseKept100 = RA.leftCollapsed() === true;
+    both();                                                             // 開く
     await resizeTo(fr, 683, 384);
     rz.autoClose200 = RA.ribbonCollapsed() === true;
+    rz.leftAutoClose200 = RA.leftCollapsed() === true && RA.leftAutoClosed() === true;
     await resizeTo(fr, 1366, 768);
     rz.autoReopen100 = RA.ribbonCollapsed() === false;               // 自動で畳んだものは大きく戻すと開き直す
+    rz.leftAutoReopen100 = RA.leftCollapsed() === false && ariaOf('btn-left-toggle') === 'true';
     detail.resize = rz; detail.resizeDiag150 = diag150;
     var skipped = [];
     if (framesRan) checks.resize_ribbon_auto = Object.keys(rz).every(function (k) { return rz[k]; });

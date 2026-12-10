@@ -504,6 +504,56 @@ function runSmoke() {
     checks.s30_focus_esc_twice = TraceApp.focusMode() === false && TraceApp.getTool() === 'pen';
     TraceApp.reset(12, 4); TraceApp.setTool('pen'); TraceApp.zoomReset100(); TraceApp.setActiveColor(ac30);
 
+    // ===== #31/#32 R14 方眼の上の段を詰める・左のツール欄の開閉・上の段の取消／やり直し（伎海FB 2026-12-11） =====
+    // ここはロジック（構造・開閉の状態と aria・取消／やり直しが効く・状態がそろう）。最初の画面に入るか・方眼の高さ・
+    // 画面の大きさで自動に畳む／開き直すは trace-firstview-probe（実時間）と trace-focus-css-probe（本物の CSS）で測る。
+    var tr14 = $('top-rows');
+    checks.s31_top_rows_structure = !!tr14 && tr14.contains(document.querySelector('.canvas-toolbar')) && tr14.contains($('quick-bar')) &&
+      tr14.contains($('qt-undo')) && tr14.contains($('qt-redo')) && tr14.contains($('btn-focus-toggle')) &&
+      !!(tr14.compareDocumentPosition($('canvas-wrap')) & Node.DOCUMENT_POSITION_FOLLOWING) && !$('trace-svg').contains(tr14);
+    checks.s31_header_toggles = !!document.querySelector('.ed-header #btn-left-toggle') && !!document.querySelector('.ed-header #btn-toggle-right') &&
+      !!document.querySelector('.ed-header #btn-ribbon-toggle') && $('btn-left-toggle').getAttribute('aria-controls') === 'ws-left' && !!$('ws-left');
+    var lc0 = TraceApp.leftCollapsed();
+    checks.s31_left_initial_open = lc0 === false && $('btn-left-toggle').getAttribute('aria-expanded') === 'true';   // この窓（1400×1000）は畳まない
+    click('btn-left-toggle');
+    checks.s31_left_toggle_closes = TraceApp.leftCollapsed() === true && $('ws').classList.contains('left-collapsed') &&
+      $('btn-left-toggle').getAttribute('aria-expanded') === 'false' && TraceApp.leftAutoClosed() === false;
+    // 畳んでいる時に select でラン選択・矩形選択を選ぶ＝ステータスバーで「ツール欄を開くと範囲操作が出ます」
+    pick('select'); var hintSel = $('canvas-status').textContent;
+    pick('rect'); var hintRect = $('canvas-status').textContent;
+    checks.s31_range_hint_when_collapsed = /ツール欄/.test(hintSel) && /ラン選択/.test(hintSel) && /ツール欄/.test(hintRect) && /矩形選択/.test(hintRect);
+    pick('pen');
+    checks.s31_pen_no_hint = !/ツール欄/.test($('canvas-status').textContent);
+    // 左パネルを畳んでいても、上の段・左パネル（中身）・select の選択状態はそろう
+    click('qt-eraser'); var syncE = TraceApp.getTool() === 'eraser' && $('tool-picker').value === 'eraser' && $('tool-eraser').classList.contains('active') && qtLit('eraser');
+    click('qt-pen');
+    click('btn-left-toggle');
+    checks.s31_left_toggle_opens = TraceApp.leftCollapsed() === false && $('btn-left-toggle').getAttribute('aria-expanded') === 'true';
+    checks.s31_state_synced_after_open = syncE && TraceApp.getTool() === 'pen' && $('tool-pen').classList.contains('active') && qtLit('pen') && $('tool-picker').value === 'pen';
+    pick('select');
+    checks.s31_open_no_toolbar_hint = !/ツール欄/.test($('canvas-status').textContent);   // 開いている時は従来どおり
+    pick('pen');
+    // 上の段の取消／やり直し＝左パネルと同じ doUndo/doRedo・押せる/押せないも左パネルとそろう
+    TraceApp.reset(12, 4); TraceApp.setTool('pen');
+    checks.s32_undo_disabled_initially = $('qt-undo').disabled === true && $('qt-redo').disabled === true && $('btn-undo').disabled === true;
+    md(2, 1); mm(4, 1); mu(4, 1); var n32 = TraceApp.cellCount();
+    checks.s32_undo_enabled_after_paint = n32 > 0 && $('qt-undo').disabled === false && $('btn-undo').disabled === false;
+    click('qt-undo');
+    checks.s32_qt_undo = TraceApp.cellCount() === 0 && $('qt-redo').disabled === false && $('btn-redo').disabled === false;
+    click('qt-redo');
+    checks.s32_qt_redo = TraceApp.cellCount() === n32 && $('qt-redo').disabled === true;
+    // 全画面の中でも上の段の取消／やり直しが効く（全画面は抜けない）
+    key('f'); md(6, 2); mu(6, 2); var n32f = TraceApp.cellCount();
+    click('qt-undo'); var afterU = TraceApp.cellCount();
+    click('qt-redo'); var afterR = TraceApp.cellCount();
+    checks.s32_undo_in_focus = TraceApp.focusMode() === true && n32f === n32 + 1 && afterU === n32 && afterR === n32f;
+    // 全画面＋ツール欄を畳んだ状態でラン選択＝全画面の案内（Esc で抜ける）が優先
+    click('btn-left-toggle'); pick('select');
+    checks.s31_focus_hint_first = /Esc/.test($('canvas-status').textContent);
+    pick('pen'); key('Escape'); click('btn-left-toggle');
+    checks.s31_cleanup = TraceApp.focusMode() === false && TraceApp.leftCollapsed() === false && TraceApp.getTool() === 'pen';
+    TraceApp.reset(12, 4); TraceApp.setTool('pen'); TraceApp.zoomReset100(); TraceApp.setActiveColor(ac30);
+
     // ===== #18(a) 下絵の大きさスライダー（R4・world単位・中心保持・zoom非依存） =====
     TraceApp.reset(40, 30); TraceApp.zoomReset100(); TraceApp.setUnderlayTest(200, 120, 1);
     checks.s18a_slider_exists = !!$('underlay-scale');

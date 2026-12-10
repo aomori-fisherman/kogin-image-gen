@@ -3,7 +3,8 @@
 <head>
 <meta charset="UTF-8">
 <!-- #17 全画面（フォーカス）モードの CSS 実効を getComputedStyle で検証する軽量プローブ。
-     （R12 でペン/消しゴム/糸色、R13 #30 でズーム −／＋／全体・移動（手のひら）・枠の overscroll を追加）
+     （R12 でペン/消しゴム/糸色、R13 #30 でズーム −／＋／全体・移動（手のひら）・枠の overscroll を追加。
+      R14 #31/#32 で上の段を1つの折り返す列（.top-rows）に・高さ40px・取消/やり直し・左パネルの自動で畳む状態を追加）
      gen-editor-smoke はロジック非依存のため CSS を剥がす＝display:none の実効はそこでは測れない。
      ここでは本物の css/editor.css を読み込み、body.focus-mode で
      ヘッダ/リボン/左右パネルが display:none・.ws が1カラムになることを実測する。
@@ -11,12 +12,13 @@
 <link rel="stylesheet" href="../css/editor.css">
 </head>
 <body>
-<header class="ed-header">header</header>
+<header class="ed-header"><h1>こぎん</h1><span class="ed-tag">T0.5</span><button class="btn-ghost" id="btn-left-toggle">☰ ツール欄</button><button class="btn-ghost" id="btn-toggle-right">⚙ 設定パネル</button></header>
 <div class="ribbon">ribbon</div>
-<div class="ws">
-  <aside class="ws-left">left</aside>
+<div class="ws" id="ws">
+  <aside class="ws-left" id="ws-left">left</aside>
   <main class="ws-canvas">
     <!-- #20 ツール選択はキャンバス上部バーの中（全画面でもこのバーは残る＝同じ場所で操作できる） -->
+    <div class="top-rows" id="top-rows">
     <div class="canvas-toolbar">
       <label class="tool-pick"><span class="tp-lbl">ツール</span>
         <select id="tool-picker"><option value="pen">ペン（塗り）［P］</option><option value="eraser">消しゴム［E］</option></select>
@@ -27,8 +29,6 @@
         <button class="qt-btn qt-zbtn qt-zsign" id="qt-zoom-in">＋</button>
         <button class="qt-btn qt-zbtn" id="qt-zoom-fit">全体</button>
       </div>
-      <span class="spacer"></span>
-      <button class="btn-ghost" id="btn-focus-toggle">⛶ 全画面</button>
     </div>
     <!-- #28/#29 R12 上部バーのすぐ下のペン・消しゴム・糸色（全画面でも残る・方眼の上に浮かせない） -->
     <div class="quick-bar" id="quick-bar">
@@ -37,6 +37,7 @@
         <button class="qt-btn" id="qt-eraser" data-tool="eraser" aria-pressed="false"><span class="ico">⌫</span>消しゴム</button>
         <button class="qt-btn" id="qt-hand" data-tool="hand" aria-pressed="false"><span class="ico">✋</span>移動</button>
       </div>
+      <div class="qt-undo"><button class="qt-btn qt-ubtn" id="qt-undo"><span class="ico">↶</span>取消</button><button class="qt-btn qt-ubtn" id="qt-redo" disabled><span class="ico">↷</span>やり直し</button></div>
       <div class="qt-colors"><span class="tp-lbl">糸色</span>
         <div class="qt-palette" id="qt-palette">
           <button class="sw qt-sw active" id="sw-on" data-id="r01" aria-pressed="true" style="background:#B7282E;--ck:#fff"></button>
@@ -44,9 +45,12 @@
         </div>
       </div>
     </div>
+    <span class="op-hint">ホイール=移動</span>
+    <div class="top-end"><button class="btn-ghost" id="btn-focus-toggle">⛶ 全画面</button></div>
+    </div>
     <div class="canvas-wrap" id="cw">canvas</div>
   </main>
-  <aside class="ws-right">right</aside>
+  <aside class="ws-right" id="ws-right">right</aside>
 </div>
 
 <div id="trace-harness-result">PENDING</div>
@@ -78,11 +82,11 @@ function run() {
     checks.qt_sw_active_border = parseFloat(swOnS.borderTopWidth) >= 3 && swOnS.borderTopColor !== swOffS.borderTopColor && swOnS.boxShadow !== 'none';
     checks.qt_sw_active_check = /✓/.test(getComputedStyle(swOn, '::after').content) && !/✓/.test(getComputedStyle(swOff, '::after').content);
     checks.normal_canvas_wrap_maxh_kept = getComputedStyle(document.getElementById('cw')).maxHeight !== 'none';   // 通常表示の板の高さ上限は従来どおり
-    // #30 R13 ズーム −／＋／全体と移動（手のひら）: R12 と同じ高さ44px・手のひらの選択中はペン/消しゴムと同じ見た目
+    // #30 R13 ズーム −／＋／全体と移動（手のひら）: ペン/消しゴムと同じ高さ（R14 で 44→40px・下限40）・手のひらの選択中はペン/消しゴムと同じ見た目
     function hgt(id) { return document.getElementById(id).getBoundingClientRect().height; }
     function wid(id) { return document.getElementById(id).getBoundingClientRect().width; }
-    checks.r13_zoom_btn_tap = ['qt-zoom-out', 'qt-zoom-in', 'qt-zoom-fit'].every(function (id) { return hgt(id) >= 44 && wid(id) >= 44; });
-    checks.r13_hand_btn_tap = hgt('qt-hand') >= 44 && Math.abs(hgt('qt-hand') - hgt('qt-pen')) < 0.5;
+    checks.r13_zoom_btn_tap = ['qt-zoom-out', 'qt-zoom-in', 'qt-zoom-fit'].every(function (id) { return hgt(id) >= 40 && wid(id) >= 40; });
+    checks.r13_hand_btn_tap = hgt('qt-hand') >= 40 && Math.abs(hgt('qt-hand') - hgt('qt-pen')) < 0.5;
     var handEl = document.getElementById('qt-hand'), penS = getComputedStyle(document.getElementById('qt-pen'));
     var handOff = getComputedStyle(handEl).backgroundColor;
     handEl.classList.add('active');
@@ -93,6 +97,29 @@ function run() {
     checks.r13_zoom_btn_no_selected_look = getComputedStyle(document.getElementById('qt-zoom-in')).backgroundColor === getComputedStyle(document.getElementById('qt-eraser')).backgroundColor;
     checks.r13_toolbar_wraps = getComputedStyle(document.querySelector('.canvas-toolbar')).flexWrap === 'wrap';   // 幅が足りない時は「全画面」「設定パネル」が2段目へ
     checks.r13_wrap_overscroll_contain = getComputedStyle(document.getElementById('cw')).overscrollBehaviorY === 'contain';   // 枠の端でページ全体を動かさない
+    // #31/#32 R14 上の段: 1つの折り返す列（.top-rows）。.canvas-toolbar と #quick-bar は display:contents＝中のまとまりが列に並ぶ。
+    // ボタン・色見本・select は高さ40px以上（これより小さくしない）。取消/やり直しもペン/消しゴムと同じ大きさ。
+    var trS = getComputedStyle(document.getElementById('top-rows'));
+    checks.r14_top_rows_wrap = trS.display === 'flex' && trS.flexWrap === 'wrap';
+    checks.r14_bars_contents = disp('.canvas-toolbar') === 'contents' && disp('#quick-bar') === 'contents';
+    var tapIds = ['qt-zoom-out', 'qt-zoom-in', 'qt-zoom-fit', 'qt-pen', 'qt-eraser', 'qt-hand', 'qt-undo', 'qt-redo', 'tool-picker', 'btn-focus-toggle', 'sw-on', 'sw-off'];
+    var tapMin = Math.min.apply(null, tapIds.map(hgt));
+    checks.r14_tap_40 = tapMin >= 40 && hgt('qt-undo') === hgt('qt-pen') && wid('sw-off') >= 40;
+    checks.r14_undo_disabled_look = getComputedStyle(document.getElementById('qt-redo')).opacity < 1 && getComputedStyle(document.getElementById('qt-undo')).opacity === '1';
+    checks.r14_tool_label_hidden = disp('.tool-pick .tp-lbl') === 'none';                // 「ツール」の文字は出さない（幅を詰める）
+    checks.r14_one_row_at_1366 = (function () {                                           // 幅1336（全画面100%の列の幅）なら1段
+      var tr = document.getElementById('top-rows'), w0 = tr.style.width; tr.style.width = '1336px';
+      var h = tr.getBoundingClientRect().height; tr.style.width = w0; return h <= 41;
+    })();
+    // 左パネルを畳む（.ws.left-collapsed）: 左パネルは消え、方眼の列が1列目に（右パネルの開閉と組み合わせても）
+    var wsEl = document.getElementById('ws');
+    wsEl.classList.add('left-collapsed');
+    checks.r14_left_collapsed_hidden = disp('.ws-left') === 'none' && cols('.ws') === 2;   // 右パネルが開いている＝方眼＋右
+    wsEl.classList.add('right-collapsed'); document.getElementById('ws-right').classList.add('collapsed');
+    var cvR = document.querySelector('.ws-canvas').getBoundingClientRect(), wsR = wsEl.getBoundingClientRect();
+    checks.r14_left_right_collapsed_full = cols('.ws') === 1 && cvR.width > wsR.width - 40;  // 左右とも畳む＝方眼の列が横いっぱい
+    wsEl.classList.remove('left-collapsed', 'right-collapsed'); document.getElementById('ws-right').classList.remove('collapsed');
+    checks.r14_left_reopen = disp('.ws-left') !== 'none' && cols('.ws') === 3;
     // 全画面時: focus-mode でヘッダ・リボン・左右パネルが display:none、.ws は1カラム
     document.body.classList.add('focus-mode');
     checks.focus_header_hidden = disp('.ed-header') === 'none';
@@ -118,7 +145,11 @@ function run() {
     // #30 R13 全画面でもズーム −／＋／全体・手のひらが残り、浮かせない
     checks.focus_r13_zoom_hand_shown = ['qt-zoom-out', 'qt-zoom-in', 'qt-zoom-fit', 'qt-hand'].every(function (id) {
       var cs = getComputedStyle(document.getElementById(id)); return cs.display !== 'none' && cs.position === 'static';
-    }) && hgt('qt-zoom-in') >= 44;
+    }) && hgt('qt-zoom-in') >= 40;
+    // #32 R14 全画面でも取消・やり直しが上の段に残る（浮かせない・40px）＝キーボードを使わない人も全画面のまま戻せる
+    checks.focus_r14_undo_redo_shown = ['qt-undo', 'qt-redo', 'btn-focus-toggle'].every(function (id) {
+      var cs = getComputedStyle(document.getElementById(id)); return cs.display !== 'none' && cs.position === 'static' && hgt(id) >= 40;
+    });
     checks.focus_r13_overscroll_contain = getComputedStyle(document.getElementById('cw')).overscrollBehaviorY === 'contain';
     checks.focus_quickbar_in_flow = getComputedStyle(document.getElementById('quick-bar')).position === 'static' &&
       getComputedStyle(document.getElementById('qt-pen')).position === 'static' && getComputedStyle(swOn).position === 'static';

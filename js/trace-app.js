@@ -134,6 +134,8 @@
   function updateButtons() {
     if ($('btn-undo')) $('btn-undo').disabled = !store.canUndo();
     if ($('btn-redo')) $('btn-redo').disabled = !store.canRedo();
+    if ($('qt-undo')) $('qt-undo').disabled = !store.canUndo();   // #32 R14 上の段の取消・やり直し（左パネルと同じ状態）
+    if ($('qt-redo')) $('qt-redo').disabled = !store.canRedo();
     updateRectButtons();
   }
   // 導線ガード（#11）: rectSel/clip の有無で「押せない見た目」＋ホバーヒントを切替。
@@ -565,6 +567,8 @@
       // ラン選択/矩形選択は全画面中だと「範囲選択の操作」パネルが隠れて次に進めない。
       // 無効化はせず（通常モードでは有効・モードで見た目を変えない）、ステータスバーで次の一手を出す。
       if (focusMode && (t === 'select' || t === 'rect')) setStatus('「' + TOOL_NAMES[t] + '」の範囲操作は Esc で全画面を抜けると左パネルに出ます');
+      // #31 R14 左のツール欄を畳んでいる時も同じく、次の一手をステータスバーで出す
+      else if (leftCollapsed() && (t === 'select' || t === 'rect')) setStatus('「' + TOOL_NAMES[t] + '」の範囲操作は「☰ ツール欄」を開くと出ます');
       else setStatus('ツール: ' + (TOOL_NAMES[t] || t));
     });
   }
@@ -783,7 +787,9 @@
     focusMode = !!on;
     if (document.body && document.body.classList) document.body.classList.toggle('focus-mode', focusMode);
     var b = $('btn-focus-toggle');
-    if (b) { b.textContent = focusMode ? '⛶ 全画面を終了 (Esc)' : '⛶ 全画面'; b.classList.toggle('active-focus', focusMode); }
+    // R14 「(Esc)」は文字から外して title に（全画面100%で上の段を1段に収めるため）
+    if (b) { b.textContent = focusMode ? '⛶ 全画面を終了' : '⛶ 全画面'; b.title = focusMode ? '全画面を終了（Esc または F）' : 'キャンバスだけの全画面表示（F キー・Esc で戻る）'; b.classList.toggle('active-focus', focusMode); }
+    fitCanvasHeight();
     renderFull();   // レイアウト変化後の再描画（スクロール領域の再計算・パネル値の反映）
     setStatus(focusMode ? '全画面モード（Esc または F で戻る）' : '全画面を終了しました');
   }
@@ -794,28 +800,64 @@
   // ペン・消しゴム・糸色・キャンバスが画面の外へ押し出されていた（池田さんFB 2026-12-09）。
   // 判定は起動時と、画面の大きさが区切りをまたいだ時（拡大・縮小した時）だけ。手で開け閉めした状態は次にまたぐまで尊重する。
   // 自動で畳んだ場合だけ、画面が大きく戻った時に自動で開き直す（手で畳んだものは勝手に開かない）。
+  // #31 R14 左のツール欄（.ws-left）も同じ条件・同じ作りで自動で畳む（伎海FB 2026-12-11「方眼の上のボタン類が方眼を圧迫」）。
+  // 左パネルが幅の約3分の1を取るせいで方眼の上の段が3〜4段に折り返していた。畳むと方眼の列が横いっぱいになり、上の段が1〜2段に収まる。
+  // 「☰ ツール欄」でいつでも開閉。手で開け閉めした状態は次に区切りをまたぐまで尊重し、自動で畳んだものだけ大きく戻った時に開き直す。
   var RIBBON_AUTO_MQ = '(max-height: 600px), (max-width: 960px)';
-  var ribbonMq = null, ribbonAutoClosed = false;
+  var ribbonMq = null, ribbonAutoClosed = false, leftAutoClosed = false;
   function setRibbonCollapsed(c) {
     var rb = $('ribbon'); if (!rb) return;
     rb.classList.toggle('collapsed', !!c);
     var b = $('btn-ribbon-toggle');
     if (b) { b.setAttribute('aria-expanded', c ? 'false' : 'true'); b.classList.toggle('menu-collapsed', !!c); }
+    fitCanvasHeight();
+  }
+  function leftCollapsed() { var ws = $('ws'); return !!ws && ws.classList.contains('left-collapsed'); }
+  function setLeftCollapsed(c) {
+    var ws = $('ws'); if (!ws) return;
+    ws.classList.toggle('left-collapsed', !!c);
+    var b = $('btn-left-toggle');
+    if (b) { b.setAttribute('aria-expanded', c ? 'false' : 'true'); b.classList.toggle('menu-collapsed', !!c); }
+    fitCanvasHeight();
   }
   function applyRibbonAuto() {
-    if (!ribbonMq || !$('ribbon')) return;
-    var collapsed = $('ribbon').classList.contains('collapsed');
+    if (!ribbonMq) return;
+    var closed = [];
     if (ribbonMq.matches) {
-      if (!collapsed) {
-        setRibbonCollapsed(true); ribbonAutoClosed = true;
-        setStatus('画面が小さいので上のメニューを畳みました（「▾ メニュー」で開きます）');
-      }
-    } else if (ribbonAutoClosed) {
-      setRibbonCollapsed(false); ribbonAutoClosed = false;
+      if ($('ribbon') && !$('ribbon').classList.contains('collapsed')) { setRibbonCollapsed(true); ribbonAutoClosed = true; closed.push('上のメニュー（▾ メニュー）'); }
+      if ($('ws') && !leftCollapsed()) { setLeftCollapsed(true); leftAutoClosed = true; closed.push('左のツール欄（☰ ツール欄）'); }
+      if (closed.length) setStatus('画面が小さいので' + closed.join('と') + 'を畳みました（ボタンで開きます）');
+    } else {
+      if (ribbonAutoClosed) { setRibbonCollapsed(false); ribbonAutoClosed = false; }
+      if (leftAutoClosed) { setLeftCollapsed(false); leftAutoClosed = false; }
     }
+    fitCanvasHeight();
+  }
+  // #31 R14 通常表示の方眼の板の高さ＝最初の画面の残り（板の上端から、下のステータス行と余白を除いた画面の下端まで）。
+  // 旧 CSS の max-height: calc(100vh - 210px) は上の段の高さを決め打ちしていて、上の段を詰めても板が伸びなかった
+  // （拡大150%で 302px＝ちょうどこの上限）。全画面は CSS（flex で残りを使う）のまま＝ここでは何もしない。
+  // 画面がとても小さい時も 100px は確保する（その時はページが少しスクロールする）。
+  var CANVAS_MIN_H = 100;
+  function fitCanvasHeight() {
+    var w = $('canvas-wrap'), col = $('ws-canvas'), ws = $('ws'); if (!w || !col || !ws) return;
+    if (focusMode) { w.style.maxHeight = ''; return; }
+    var r = w.getBoundingClientRect(); if (!r.width && !r.height) return;
+    var top = r.top + (window.scrollY || window.pageYOffset || 0);
+    var below = col.getBoundingClientRect().bottom - r.bottom;                     // 板の下（ステータス行・余白・枠線）
+    var padB = parseFloat(getComputedStyle(ws).paddingBottom) || 0;
+    var avail = Math.floor((window.innerHeight || document.documentElement.clientHeight) - top - below - padB);
+    w.style.maxHeight = Math.max(CANVAS_MIN_H, avail) + 'px';
   }
   function initRibbonAuto() {
     setRibbonCollapsed($('ribbon') ? $('ribbon').classList.contains('collapsed') : false);   // aria の初期値をそろえる
+    setLeftCollapsed(leftCollapsed());
+    window.addEventListener('resize', fitCanvasHeight);
+    if (window.ResizeObserver) {   // 上の段の段数・ヘッダー・リボンの高さが変わった時も板の高さを合わせ直す
+      var ro = new ResizeObserver(function () { fitCanvasHeight(); });
+      ['top-rows', 'ribbon'].forEach(function (id) { if ($(id)) ro.observe($(id)); });
+      var hd = document.querySelector('.ed-header'); if (hd) ro.observe(hd);
+    }
+    fitCanvasHeight();
     if (!window.matchMedia) return;
     ribbonMq = window.matchMedia(RIBBON_AUTO_MQ);
     applyRibbonAuto();
@@ -1156,9 +1198,16 @@
       setRibbonCollapsed(!$('ribbon').classList.contains('collapsed'));
       ribbonAutoClosed = false;   // 手で開け閉めした状態は、次に画面の大きさが区切りをまたぐまでそのまま
     });
+    on('btn-left-toggle', 'click', function () {   // #31 R14 左のツール欄の開閉（リボンと同じ作り）
+      setLeftCollapsed(!leftCollapsed());
+      leftAutoClosed = false;
+      renderFull();
+    });
+    on('qt-undo', 'click', doUndo); on('qt-redo', 'click', doRedo);   // #32 R14 上の段の取消・やり直し
     on('btn-toggle-right', 'click', function () {
       if ($('ws')) $('ws').classList.toggle('right-collapsed');
       if ($('ws-right')) $('ws-right').classList.toggle('collapsed');
+      fitCanvasHeight();
       renderFull();
     });
     // 検証・保存
@@ -1301,7 +1350,10 @@
       // #28 R12 テスト用: リボンの自動開閉の観測
       ribbonCollapsed: function () { return !!($('ribbon') && $('ribbon').classList.contains('collapsed')); },
       ribbonAutoClosed: function () { return ribbonAutoClosed; },
-      ribbonAutoQuery: function () { return RIBBON_AUTO_MQ; }
+      ribbonAutoQuery: function () { return RIBBON_AUTO_MQ; },
+      leftCollapsed: function () { return leftCollapsed(); },
+      leftAutoClosed: function () { return leftAutoClosed; },
+      canvasMaxH: function () { var w = $('canvas-wrap'); return w ? w.style.maxHeight : ''; }
     };
   }
 

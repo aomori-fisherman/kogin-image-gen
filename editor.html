@@ -6,7 +6,7 @@
 <title>こぎんトレース台エディタ（T0.5・仮）</title>
 <!-- ?v= はキャッシュバスター。GitHub Pages はJS/CSSをブラウザにキャッシュさせるため、
      更新を出したのに古いままの画面が出る事故（2026-08-06 R7）を防ぐ。改修のたびに上げる。 -->
-<link rel="stylesheet" href="css/editor.css?v=r13">
+<link rel="stylesheet" href="css/editor.css?v=r14">
 </head>
 <body>
 
@@ -14,6 +14,10 @@
   <h1>こぎんトレース台エディタ</h1>
   <span class="ed-tag">T0.5・仮値</span>
   <button class="btn-ghost" id="btn-ribbon-toggle" title="上部メニューを格納/展開（画面が小さい時は自動で畳みます）" aria-controls="ribbon" aria-expanded="true">▾ メニュー</button>
+  <!-- #31 R14 左のツール欄（ツール・糸色・取消・範囲操作）の開閉。画面が小さい時は自動で畳み、方眼の列を横いっぱいに使う。 -->
+  <button class="btn-ghost" id="btn-left-toggle" title="左のツール欄（ツール・糸色・取消・範囲操作）を開く/畳む（画面が小さい時は自動で畳みます）" aria-controls="ws-left" aria-expanded="true">☰ ツール欄</button>
+  <!-- #31 R14 右パネルの開閉も左右のパネルの開閉として同じヘッダーに（方眼の上の段を1つ短くする。全画面では右パネルは出ないので不要） -->
+  <button class="btn-ghost" id="btn-toggle-right" title="右パネル（グリッド設定・下絵）の表示/格納" aria-controls="ws-right">⚙ 設定パネル</button>
   <a class="btn-ghost" id="btn-help" href="help.html" target="_blank" rel="noopener" title="使い方ページを新しいタブで開く">？ 使い方</a>
   <span class="spacer"></span>
   <span class="ed-note" id="autosave-status">—</span>
@@ -111,7 +115,7 @@
 <div class="ws right-collapsed" id="ws">
 
   <!-- 左：高頻度（ツール・パレット・取消・範囲操作） -->
-  <aside class="ws-left">
+  <aside class="ws-left" id="ws-left">
     <section class="panel">
       <h2>ツール</h2>
       <div class="tool-list">
@@ -183,6 +187,11 @@
   <main class="ws-canvas" id="ws-canvas">
     <!-- #15 キャンバス直接D&D中のオーバーレイ（画像を板に落として下絵を読み込む） -->
     <div class="canvas-dnd-hint hidden" id="canvas-dnd-hint">ここにドロップで下絵を読み込み</div>
+    <!-- #31 R14 方眼の上の段（伎海FB 2026-12-11「方眼の上のボタン類が大きすぎて方眼を圧迫してない？」）。
+         ツールの select・−／＋／全体（.canvas-toolbar）、ペン/消しゴム/移動・取消/やり直し・糸色（#quick-bar）、全画面/設定パネルを
+         1つの折り返す列（.top-rows）に並べる＝幅があれば1段（全画面100%）、足りなければ2段（150%/200%）。
+         .canvas-toolbar と #quick-bar は display: contents（中のまとまりがそのまま列に並ぶ）。押せる大きさは高さ40px（下限）。 -->
+    <div class="top-rows" id="top-rows">
     <div class="canvas-toolbar">
       <!-- #20 ここは元から「現在のツール名」の表示に場所を取っていた枠。そのまま選択UIにする
            ＝方眼を新たに覆わない。.canvas-toolbar は body.focus-mode でも残るので全画面でも同じ場所・同じ操作。 -->
@@ -197,10 +206,6 @@
         <button type="button" class="qt-btn qt-zbtn qt-zsign" id="qt-zoom-in" title="図面を大きく表示（拡大）・Ctrl+ホイールでも" aria-label="拡大（図面を大きく表示）">＋</button>
         <button type="button" class="qt-btn qt-zbtn" id="qt-zoom-fit" title="図面の全体を表示" aria-label="図面の全体を表示">全体</button>
       </div>
-      <span class="op-hint" title="ホイール=図面を上下に移動・Shift+ホイール=左右に移動・Ctrl+ホイール（タッチパッドはピンチ）=拡大縮小・Space+ドラッグ/中ボタンドラッグ/移動（手のひら）=図面を動かす・Alt+クリック=スポイト・H=下絵ON/OFF・F=全画面・Esc=戻る">ホイール=移動（Shift=左右）・Ctrl+ホイール=拡大縮小・Alt+クリック=スポイト・H=下絵・F=全画面・Esc=戻る</span>
-      <span class="spacer"></span>
-      <button class="btn-ghost" id="btn-focus-toggle" title="キャンバスだけの全画面表示（F キー・Esc で戻る）">⛶ 全画面</button>
-      <button class="btn-ghost" id="btn-toggle-right" title="右パネルの表示/格納">⚙ 設定パネル</button>
     </div>
     <!-- #28/#29 R12 よく使う道具と糸色（池田さんFB 2026-12-09「拡大するとペンと消しゴムがいなくなる」「色が下の方にいる」）。
          上部バー（ツールの select）のすぐ下＝全画面でも通常でも同じ場所に、ペン・消しゴム・糸色を並べる。
@@ -208,16 +213,27 @@
          状態は左パネルのボタン・ツールの select・左の糸色と常に一致（setTool / setActiveColor が全部そろえる）。 -->
     <!-- #30 R13 ペン・消しゴムの隣に「移動（手のひら）」＝選んでいる間は図面を左ドラッグで動かせる道具。
          キーボードを使わない人も、全画面・拡大表示のままで図面を動かせる。状態は setTool が左パネル・select と一緒にそろえる。 -->
-    <div class="quick-bar" id="quick-bar" role="toolbar" aria-label="ペン・消しゴム・移動・糸色">
+    <!-- #32 R14 取消・やり直し（全画面でも通常でも同じ場所＝キーボードを使わない人も全画面のまま塗り間違いを戻せる）。
+         左パネルの「取消」「やり直し」と同じ doUndo/doRedo を呼ぶだけ。 -->
+    <div class="quick-bar" id="quick-bar" role="toolbar" aria-label="ペン・消しゴム・移動・取消・やり直し・糸色">
       <div class="qt-tools">
         <button type="button" class="qt-btn" id="qt-pen" data-tool="pen" aria-pressed="false" title="ペン（塗り）［P］"><span class="ico">✏</span>ペン</button>
         <button type="button" class="qt-btn" id="qt-eraser" data-tool="eraser" aria-pressed="false" title="消しゴム［E］"><span class="ico">⌫</span>消しゴム</button>
         <button type="button" class="qt-btn" id="qt-hand" data-tool="hand" aria-pressed="false" title="移動（手のひら）［G］ドラッグで図面を動かす（塗りは変わりません）"><span class="ico">✋</span>移動</button>
       </div>
+      <div class="qt-undo" role="group" aria-label="取消・やり直し">
+        <button type="button" class="qt-btn qt-ubtn" id="qt-undo" title="ひとつ前に戻す（Ctrl+Z）" aria-label="取消（ひとつ前に戻す）"><span class="ico">↶</span>取消</button>
+        <button type="button" class="qt-btn qt-ubtn" id="qt-redo" title="戻したものをやり直す（Ctrl+Y）" aria-label="やり直し（戻したものをもう一度）"><span class="ico">↷</span>やり直し</button>
+      </div>
       <div class="qt-colors">
         <span class="tp-lbl">糸色</span>
         <div class="qt-palette" id="qt-palette"></div>
       </div>
+    </div>
+    <span class="op-hint" title="ホイール=図面を上下に移動・Shift+ホイール=左右に移動・Ctrl+ホイール（タッチパッドはピンチ）=拡大縮小・Space+ドラッグ/中ボタンドラッグ/移動（手のひら）=図面を動かす・Alt+クリック=スポイト・H=下絵ON/OFF・F=全画面・Esc=戻る">ホイール=移動（Shift=左右）・Ctrl+ホイール=拡大縮小・Alt+クリック=スポイト・H=下絵・F=全画面・Esc=戻る</span>
+    <div class="top-end">
+      <button class="btn-ghost" id="btn-focus-toggle" title="キャンバスだけの全画面表示（F キー・Esc で戻る）">⛶ 全画面</button>
+    </div>
     </div>
     <div class="canvas-wrap" id="canvas-wrap">
       <svg id="trace-svg" width="100" height="100" viewBox="0 0 100 100"></svg>
@@ -305,15 +321,15 @@
   </div>
 </div>
 
-<script src="js/image-loader.js?v=r13"></script>
-<script src="js/sample.js?v=r13"></script>
-<script src="js/trace-config.js?v=r13"></script>
-<script src="js/trace-state.js?v=r13"></script>
-<script src="js/trace-library.js?v=r13"></script>
-<script src="js/trace-validate.js?v=r13"></script>
-<script src="js/trace-render.js?v=r13"></script>
-<script src="js/trace-chart.js?v=r13"></script>
-<script src="js/trace-paper.js?v=r13"></script>
-<script src="js/trace-app.js?v=r13"></script>
+<script src="js/image-loader.js?v=r14"></script>
+<script src="js/sample.js?v=r14"></script>
+<script src="js/trace-config.js?v=r14"></script>
+<script src="js/trace-state.js?v=r14"></script>
+<script src="js/trace-library.js?v=r14"></script>
+<script src="js/trace-validate.js?v=r14"></script>
+<script src="js/trace-render.js?v=r14"></script>
+<script src="js/trace-chart.js?v=r14"></script>
+<script src="js/trace-paper.js?v=r14"></script>
+<script src="js/trace-app.js?v=r14"></script>
 </body>
 </html>

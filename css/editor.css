@@ -30,6 +30,15 @@ html, body {
 .ed-tag { font-size: 10px; background: var(--accent); color: #06232b; padding: 2px 8px; border-radius: 10px; font-weight: 700; }
 .ed-header .spacer { flex: 1; }
 .ed-note { font-size: 11px; color: var(--text-dim); }
+/* #31 R14 ヘッダーに「☰ ツール欄」「⚙ 設定パネル」が加わったので、狭い画面でも1行のまま（ボタンの文字を折り返さない・
+   名前が長すぎる時は題名の方を省略）。拡大150%以上（幅960以下）は版の札を隠してすき間を詰める。 */
+.ed-header > * { white-space: nowrap; flex-shrink: 0; }
+.ed-header h1 { flex-shrink: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.ed-header .spacer { flex-shrink: 1; }
+@media (max-width: 960px) {
+  .ed-header { gap: 6px; padding-left: 8px; padding-right: 8px; }
+  .ed-tag { display: none; }
+}
 
 /* ---- 上部リボン（低頻度・格納可能） ---- */
 .ribbon {
@@ -61,6 +70,11 @@ html, body {
 }
 .ws.right-collapsed { grid-template-columns: 236px 1fr 0; }
 .ws-right.collapsed { display: none; }
+/* #31 R14 左のツール欄を畳む（画面が小さい時は自動・「☰ ツール欄」でいつでも開閉）＝方眼の列を横いっぱいに使う。
+   開いた時は今までどおりの3列（押し出す）。畳んだ左パネルは display:none なので、方眼の列が1列目に来る。 */
+.ws.left-collapsed { grid-template-columns: 1fr 316px; }
+.ws.left-collapsed.right-collapsed { grid-template-columns: 1fr; }
+.ws.left-collapsed .ws-left { display: none; }
 
 /* ---- 全画面（フォーカス）モード（#17）: リボン・左右パネルを隠しキャンバス最大化 ---- */
 /* CSSのみ・DOM構造とキャンバス寸法計算は不変。ショートカット/ズーム/パン/undoは document/svg 直バインドで維持。 */
@@ -82,11 +96,12 @@ body.focus-mode .canvas-wrap { flex: 1 1 auto; min-height: 0; max-height: none; 
 /* 元から現在ツール名の表示に取っていた場所＝方眼を新たに覆わない。
    .canvas-toolbar は body.focus-mode でも残るので、全画面でも通常でも同じ場所・同じ操作。 */
 .tool-pick { display: flex; align-items: center; gap: 6px; }
-.tool-pick .tp-lbl { font-size: 11px; color: var(--text-dim); }
+/* #31 R14 「ツール」の文字は出さずに幅を詰める（select 自身に aria-label「ツールを選ぶ」があり、選んでいるツール名が見えている） */
+.tool-pick .tp-lbl { display: none; }
 /* 指で押せる大きさ（高さ40px以上・幅は最長のツール名が入る幅）。selectの共通ルール(width:100%)を上書き。 */
 #tool-picker {
-  width: auto; min-width: 132px; min-height: 40px;
-  padding: 6px 10px; font-size: 13px; font-weight: 700;
+  width: auto; min-width: 120px; min-height: 40px;
+  padding: 4px 4px; font-size: 12px; font-weight: 700;
   color: var(--text); background: var(--panel-2);
   border: 1px solid var(--accent); border-radius: 8px;
   cursor: pointer; touch-action: manipulation;
@@ -98,24 +113,27 @@ body.focus-mode .canvas-wrap { flex: 1 1 auto; min-height: 0; max-height: none; 
 /* 方眼の上には浮かせない（position は static のまま＝#20 の「方眼を新たに覆わない」）。
    目の悪い人がブラウザを拡大して指でも押せるよう、ボタンと色の見本は高さ44px・選択中は白い縁＋塗り/✓で一目で分かる。 */
 .quick-bar { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 12px; margin-bottom: 6px; }
-.qt-tools, .qt-colors { display: flex; align-items: center; gap: 8px; }
+.qt-tools, .qt-colors, .qt-undo { display: flex; align-items: center; gap: 4px; }
 .qt-colors .tp-lbl { font-size: 12px; color: var(--text-dim); }
+/* #31 R14 押せる大きさは高さ40px（下限・これより小さくしない）。R12/R13 の44pxから詰めた。 */
 .qt-btn {
-  display: inline-flex; align-items: center; gap: 6px;
-  min-height: 44px; padding: 6px 12px;
+  display: inline-flex; align-items: center; gap: 4px;
+  min-height: 40px; padding: 4px 6px;
   font-size: 14px; font-weight: 700; color: var(--text);
   background: var(--panel-2); border: 2px solid var(--line); border-radius: 9px;
   cursor: pointer; touch-action: manipulation;
 }
 .qt-btn .ico { font-size: 16px; color: var(--text-dim); }
+.qt-btn:disabled { opacity: .45; cursor: default; }
+.qt-btn:disabled:hover { border-color: var(--line); }
 .qt-btn:hover { border-color: var(--accent); }
 .qt-btn.active { background: var(--accent); color: #06232b; border-color: #fff; box-shadow: 0 0 0 2px var(--accent); }
 .qt-btn.active .ico { color: #06232b; }
 .qt-btn:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
-.qt-palette { display: flex; align-items: center; gap: 6px; }
+.qt-palette { display: flex; align-items: center; gap: 3px; }
 /* 左パネルと同じ .sw（setActiveColor が両方の active をそろえる）。ここだけ固定の大きさ・ボタン化・✓表示に上書き。 */
 .quick-bar .qt-sw {
-  width: 44px; height: 44px; aspect-ratio: auto; padding: 0; margin: 0;
+  width: 40px; height: 40px; aspect-ratio: auto; padding: 0; margin: 0;
   display: inline-flex; align-items: center; justify-content: center;
   border: 2px solid rgba(255,255,255,.22); border-radius: 9px;
   cursor: pointer; touch-action: manipulation;
@@ -126,13 +144,22 @@ body.focus-mode .canvas-wrap { flex: 1 1 auto; min-height: 0; max-height: none; 
 .quick-bar .qt-sw.active::after { content: '✓'; text-shadow: 0 0 3px rgba(0,0,0,.35); }
 .quick-bar .qt-sw:focus-visible { outline: 2px solid #fff; outline-offset: 4px; }
 /* リボンを畳んでいる間は「▾ メニュー」を目立たせる（自動で畳んだ時も、ここを押せば開くと分かるように） */
-#btn-ribbon-toggle.menu-collapsed { border-color: var(--accent); color: var(--text); }
+#btn-ribbon-toggle.menu-collapsed, #btn-left-toggle.menu-collapsed { border-color: var(--accent); color: var(--text); }
+
+/* ---- 方眼の上の段（#31・R14）: ツールの select・−／＋／全体・ペン/消しゴム/移動・取消/やり直し・糸色・全画面/設定パネルを
+   1つの折り返す列に並べる（幅があれば1段、足りなければまとまりごとに次の段へ）。.canvas-toolbar と #quick-bar は
+   display: contents＝中のまとまりがそのまま列の要素になる（どちらも方眼の上に浮かせない＝position は static のまま）。 ---- */
+.top-rows { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 5px; margin-bottom: 6px; font-size: 11px; color: var(--text-dim); }
+.top-rows > .canvas-toolbar, .top-rows > .quick-bar { display: contents; }
+.top-rows > .op-hint { flex: 1 1 0; min-width: 0; font-size: 10px; opacity: .7; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.top-end { display: flex; align-items: center; gap: 4px; margin-left: auto; }
+.top-end .btn-ghost { min-height: 40px; padding: 4px 8px; }
 
 /* ---- 図面のズーム −／＋／全体（#30・R13）: ツールの select と同じ段の空き・全画面でも通常でも同じ場所 ---- */
 /* 見た目と押せる大きさは R12 のペン/消しゴム（.qt-btn・高さ44px）と同じ。押している間だけ塗り（選択状態は持たない）。 */
-.qt-zoom { display: flex; align-items: center; gap: 6px; }
-.qt-btn.qt-zbtn { min-width: 44px; padding: 6px 10px; justify-content: center; }
-.qt-btn.qt-zsign { font-size: 22px; line-height: 1; padding: 6px 8px; }
+.qt-zoom { display: flex; align-items: center; gap: 4px; }
+.qt-btn.qt-zbtn { min-width: 40px; padding: 4px 6px; justify-content: center; }
+.qt-btn.qt-zsign { font-size: 22px; line-height: 1; padding: 4px 6px; }
 .qt-btn.qt-zbtn:active { background: var(--accent); color: #06232b; border-color: #fff; }
 
 /* ---- パネル共通 ---- */
@@ -205,18 +232,19 @@ select { width: 100%; background: var(--panel-2); color: var(--text); border: 1p
 .canvas-toolbar { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 8px; font-size: 11px; color: var(--text-dim); margin-bottom: 6px; }
 .canvas-toolbar .spacer { flex: 1; }
 .canvas-toolbar .op-hint { font-size: 10px; color: var(--text-dim); opacity: .7; flex: 100 1 0; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-#btn-focus-toggle { margin-left: auto; }
-@media (max-width: 1100px) { .canvas-toolbar .op-hint { display: none; } }
+@media (max-width: 1100px) { .canvas-toolbar .op-hint, .top-rows > .op-hint { display: none; } }
 /* R13 #30 Ctrl なしのホイール/2本指スクロールはこの枠のスクロール（図面の移動）。枠の端まで行ってもページ全体は動かさない。 */
 .canvas-wrap { overflow: auto; overscroll-behavior: contain; max-height: calc(100vh - 210px); border: 1px solid var(--line); border-radius: 8px; background: #0e1116; }
 /* R13 #30 背の低い画面（拡大150%/200%＝R12 でリボンを自動で畳む区切りと同じ高さ600px以下）では、方眼の上の余白を少し詰めて
    方眼の板が見える高さを取り戻す（ズームのボタンが加わり、拡大200%の通常表示は上部バーが2段になるため）。ボタンの大きさは変えない。 */
 @media (max-height: 600px) {
   .ed-header { padding-top: 3px; padding-bottom: 3px; }
-  .ws { padding: 6px; gap: 6px; }
-  .ws-canvas { padding: 6px; }
+  .ws { padding: 4px; gap: 6px; }          /* R14 6→4（方眼の板の高さを取り戻す） */
+  .ws-canvas { padding: 4px; }
   .canvas-toolbar { row-gap: 4px; margin-bottom: 4px; }
   .quick-bar { row-gap: 4px; margin-bottom: 4px; }
+  .top-rows { margin-bottom: 4px; }
+  .canvas-status { margin-top: 3px; }
 }
 #trace-svg { display: block; touch-action: none; cursor: crosshair; }
 /* ---- ツール別カーソル（#12・デザインツール型の操作連動） ---- */
