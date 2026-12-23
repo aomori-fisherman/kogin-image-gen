@@ -1,7 +1,7 @@
 /* trace-validate.js
    こぎんトレース台エディタ T0 — 多色ラン抽出・float/偶数ランの位置つき検出・集計。
    ★ DOM / window を一切参照しない（Node単体テスト対象）。
-   検証意味論=「同色連続＝1本の渡り」。色境界でランを切る（heartspot validator と同じ分割）。
+   検証意味論=「同色連続＝1本の渡り」。色境界でランを切る（事業所版の validator と同じ分割）。
    裏渡り検査は無し。奇数目則は警告のみ（ブロックしない）。
    ブラウザ: window.TraceValidate / Node: module.exports。 */
 (function () {

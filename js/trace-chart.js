@@ -1,7 +1,7 @@
 /* trace-chart.js
    こぎんトレース台エディタ T0 — チャート紙面（記号グリッド＋凡例＋注記）を1枚のSVGで生成し、
    印刷（window.print）と PNG 書き出しに共用する。
-   記法は仮（ハート現行記法の確認後に差し替え）。CC BY は T0 では不要（モドコ不使用）。
+   記法は仮（事業所の現行記法の確認後に差し替え）。CC BY は T0 では不要（モドコ不使用）。
    ブラウザ専用（window.TraceChart）。 */
 (function () {
   'use strict';
@@ -9,7 +9,7 @@
   var CELL = 14;      // チャート1目のpx（印刷はCSSで用紙に合わせて縮尺）
   var MX = 34, MY = 64; // グリッド左上マージン（座標数字・タイトル分）
 
-  // 方眼の3階層（池田さんFB 2026-08-06「印刷のマス目が細かく出すぎる」）。
+  // 方眼の3階層（職員FB 2026-08-06「印刷のマス目が細かく出すぎる」）。
   // こぎん方眼の通例＝毎目は薄い細線・5目ごとに中太・10目ごと（と外枠）は太線。
   // class は @media print 側で紙用に微調整するためのフック
   // （CSSルールは SVG の presentation attribute を上書きできる＝attr は画面/PNG用の既定値になる）。
@@ -73,7 +73,7 @@
   }
 
   // 1枚のチャートSVG文字列と付随情報を返す
-  // opts.color=true（既定）… 刺し目を糸色でベタ塗り＝カラー印刷用。記号は描かない（R8・伎海FB）。
+  // opts.color=true（既定）… 刺し目を糸色でベタ塗り＝カラー印刷用。記号は描かない（R8・作者FB）。
   //   地布の色も方眼の地として刷る（R9）＝画面・印刷・PNGで同じ見た目になる。
   //   opts.color=false … 記号のみ（白黒）チャート。地は白のまま（記号は白地でないと読めないため）。
   function buildChartSVG(doc, vr, cfg, opts) {
@@ -161,7 +161,7 @@
     for (var ly = 0; ly <= h; ly += 5) s.push('<text x="' + (MX - 4) + '" y="' + (MY + ly * CELL + 3) + '" font-size="8" text-anchor="end" fill="#666">' + ly + '</text>');
 
     // 記号セル（白黒モードのみ）。
-    // ★ カラー時は記号を一切描かない（伎海FB 2026-08-06 R8「糸の色を記号の形で表現していて見づらい」）。
+    // ★ カラー時は記号を一切描かない（作者FB 2026-08-06 R8「糸の色を記号の形で表現していて見づらい」）。
     //   色そのものが糸の識別子なので、記号は色を邪魔するノイズにしかならない。
     //   記号が要るのは「色が出せない白黒印刷」だけ＝そこでは唯一の識別手段なので従来どおり出す。
     var symFS = CELL - 2;
@@ -202,7 +202,7 @@
     s.push('</g>');
 
     // 注記3行
-    s.push('<text x="' + MX + '" y="' + (notesTop + 14) + '" font-size="10" fill="#777">※ 記法は仮＝ハート現行記法の確認後に差し替え。</text>');
+    s.push('<text x="' + MX + '" y="' + (notesTop + 14) + '" font-size="10" fill="#777">※ 記法は仮＝事業所の現行記法の確認後に差し替え。</text>');
     s.push('<text x="' + MX + '" y="' + (notesTop + 30) + '" font-size="10" fill="#777">※ 偶数ラン ' + vr.evenRuns.length + ' 箇所あり・様式判断は作り手（奇数目が伝統則とされる／確認中）。</text>');
     s.push('<text x="' + MX + '" y="' + (notesTop + 46) + '" font-size="10" fill="#777">※ ' +
       (colorMode
@@ -290,7 +290,7 @@
         '<button id="tco-png" class="btn-small" title="いまの図案を1枚の画像にして保存します（分割印刷ではありません）">PNG保存</button>' +
         '<button id="tco-close" class="btn-small">閉じる</button>' +
       '</div>' +
-      // ── 等倍印刷（R10・伎海裁定 2026-08-11「作成画面をA4にして、そのままA4 1枚に刷る」）──
+      // ── 等倍印刷（R10・作者裁定 2026-08-11「作成画面をA4にして、そのままA4 1枚に刷る」）──
       '<div class="tco-bar tco-bar2">' +
         '<label class="tco-size-lbl" for="tco-scale">印刷の大きさ</label>' +
         '<select id="tco-scale" title="等倍＝作成画面のマス目の実寸(mm)そのままでA4 1枚に刷ります。分割はしません。">' +
@@ -300,7 +300,7 @@
         '</select>' +
         '<span class="tco-plan" id="tco-plan">—</span>' +
       '</div>' +
-      // ── 倍率（R11・伎海FB 2026-08-17）。本命は「A4いっぱいに大きく」＝ワンクリックで紙を使い切る。
+      // ── 倍率（R11・作者FB 2026-08-17）。本命は「A4いっぱいに大きく」＝ワンクリックで紙を使い切る。
       //    既定は100%＝実寸（R10のまま）。100%以外は「実寸ではありません」を画面にも紙にも出す。 ──
       '<div class="tco-bar tco-zoombar">' +
         '<button id="tco-fit-a4" class="btn-primary" title="図案がA4 1枚にいっぱいに入る大きさへ自動で拡大します（実寸ではなくなります）。刺し図が小さくて見にくい時はこれ。">' +
@@ -420,7 +420,7 @@
       state.zoom = (window.TracePaper ? window.TracePaper.clampZoom(this.value) : 1);
       render();
     };
-    // ★ ワンクリックで「A4まるまる1枚に大きく」（ハートFB: 小さくて細かいところが見にくい）
+    // ★ ワンクリックで「A4まるまる1枚に大きく」（事業所FB: 小さくて細かいところが見にくい）
     //   大きく刷れる方の向き（たて/よこ）も同時に選ぶ＝よこ長の図案を小さいまま刷らせない
     document.getElementById('tco-fit-a4').onclick = function () {
       var best = bestA4Fit();

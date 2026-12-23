@@ -203,7 +203,7 @@
     }
   } else {
     // A4に入らないマス数に手で広げた時の保険: 等倍は選ばせず、従来の「用紙に合わせて縮小」に落として理由を出す。
-    // （分割・貼り合わせはしない＝伎海裁定）
+    // （分割・貼り合わせはしない＝作者裁定）
     checks.overflowFallsBackToFit = detail.scaleSelValue === 'fit';
     checks.overflowNoTiling = pages.length === 0 && detail.sheetFallbackCount === 1;
     checks.overflowExplained = /入らない/.test(detail.planText || '');

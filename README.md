@@ -8,8 +8,8 @@
 客がアップロードした写真・画像・ロゴを基に、**こぎん（刺し子の一種）風の図案チャート**を
 決定論アルゴリズムで生成する、完全クライアントサイドの単一ページアプリ。
 
-- **伎海の課金導線プロダクトのMVP**。ハートスポット向けの無償こぎんアプリ
-  （`C:\dev\heartspot-kogin-app`・CC BY 想定）とは**別プロダクト**。
+- **単独プロダクトのMVP**。福祉事業所向けの無償こぎんアプリ
+  （別リポジトリ・CC BY 想定）とは**別プロダクト**。
   コードは混ぜていない（無償版に import 依存しない・美観だけ独立再現）。
 - **AI・バックエンド・外部APIキーは一切使わない。** 画像の輝度をこぎんの刺し目に
   写像する純粋な画像処理。→ そのまま静的ホスティング（Vercel等）にデプロイ可能。
@@ -71,7 +71,7 @@ node test/algo-test.cjs
 ```
 kogin-image-gen/
   index.html            単一ページ
-  css/style.css         ダーク基調UI（heartspot版と独立・import依存なし）
+  css/style.css         ダーク基調UI（事業所版と独立・import依存なし）
   js/
     image-loader.js     file input / D&D / URL → canvas 読み込み
     quantize.js         グリッド寸法・輝度ダウンサンプル・N段階量子化（純関数）
@@ -92,7 +92,7 @@ kogin-image-gen/
   （Framework Preset = "Other" / Output Directory = ルート）。
 - `vercel.json` は**不要**（ルーティングもリライトも無い単一ページ）。
 - 環境変数・APIキー・サーバ関数**不要**。
-- ※ デプロイ判断は main / 伎海。ここでは remote を作っていない。
+- ※ デプロイ判断は main / 作者。ここでは remote を作っていない。
 
 ## v2 アイデア（今回やらない・引き継ぎメモ）
 

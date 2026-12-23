@@ -1,4 +1,4 @@
-/* trace-wheel-cdp.cjs — R13 #30「ズームと移動」を本物の入力で確かめる（伎海FB 2026-12-11）。
+/* trace-wheel-cdp.cjs — R13 #30「ズームと移動」を本物の入力で確かめる（作者FB 2026-12-11）。
    スモーク（trace-editor-smoke.html）は dispatchEvent の合成イベントで動かすため、ブラウザ既定のスクロールが起きない
    （Ctrl なしホイール＝図面の移動は「倍率が変わらない・preventDefault しない」までしか見られない）。
    ここでは Chrome DevTools Protocol の Input.dispatchMouseEvent（OS から来た入力と同じ扱い＝既定のスクロールが起きる）と

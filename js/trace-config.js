@@ -9,7 +9,7 @@
     floatMax: 7,               // 変更禁止（所長確認済みの producible 制約）
     oddSnapDefault: false,     // 奇数スナップ既定OFF
     evenRunPolicy: 'warn',     // 'warn'固定（errorにしない）。所長回答C-1'で見直し
-    defaultTool: 'pen',        // 'pen'|'diag'。実演確認で pen 確定（池田さんのマス目塗り実見・2026-07-22）
+    defaultTool: 'pen',        // 'pen'|'diag'。実演確認で pen 確定（職員のマス目塗り実見・2026-07-22）
     cellAspect: 1.0,           // 仮。G-1実測（10目分の縦mm÷横mm）で差し替え
     undoDepth: 50,
     autosaveDebounceMs: 800,

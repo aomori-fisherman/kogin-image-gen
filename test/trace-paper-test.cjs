@@ -206,7 +206,7 @@ function expectFit(mm, aspect, orientation) {
   const cases = [
     // [cellMM, orientation, gridW, gridH]
     [5, 'portrait', 36, 49],   // A4いっぱいで作った図案（ほぼ等倍）
-    [5, 'portrait', 12, 12],   // 小さい図案（大きく引き伸ばせる＝ハートFBの本丸）
+    [5, 'portrait', 12, 12],   // 小さい図案（大きく引き伸ばせる＝事業所FBの本丸）
     [5, 'portrait', 20, 30],
     [3, 'portrait', 20, 20],
     [5, 'landscape', 53, 32],

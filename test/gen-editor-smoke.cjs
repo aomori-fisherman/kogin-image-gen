@@ -157,7 +157,7 @@ function runSmoke() {
     checks.n_eyedrop_picked = TraceApp.activeColorId() === 'r01';
     checks.n_eyedrop_noPaint = TraceApp.cellCount() === 3;
 
-    // O. ホイール（R13 #30 で #12 の「ホイール＝ズーム」を変更・伎海FB 2026-12-11）
+    // O. ホイール（R13 #30 で #12 の「ホイール＝ズーム」を変更・作者FB 2026-12-11）
     //    Ctrl なし＝図面の移動＝ブラウザ既定のスクロールに任せる（倍率は変わらず、preventDefault もしない）。
     //    Ctrl+ホイール（物理 Ctrl キーを押している）＝ズーム。回した量に比例（deltaY=100 で ×1.15＝約1段）・端数はため込む・min/max でクランプ。
     //    ピンチ（R13追補: ctrlKey は立つが Ctrl の keydown が無い wheel）＝指の動きどおり exp(−deltaY/100)（Chrome は 2倍ピンチ＝deltaY 合計 −100·ln2）。
@@ -437,7 +437,7 @@ function runSmoke() {
     checks.s28_ribbon_query = TraceApp.ribbonAutoQuery().indexOf('max-height: 600px') >= 0 && TraceApp.ribbonAutoQuery().indexOf('max-width: 960px') >= 0;   // ドライバはテンプレート文字列＝バックスラッシュ入りの正規表現は使わない（エスケープが消える）
     TraceApp.reset(12, 4); TraceApp.setTool('pen'); TraceApp.setActiveColor(ac28);        // 後続のテストに状態を持ち越さない
 
-    // ===== #30 R13 ズーム −／＋／全体（ツールの select と同じ段）と「移動（手のひら）」ツール（伎海FB 2026-12-11） =====
+    // ===== #30 R13 ズーム −／＋／全体（ツールの select と同じ段）と「移動（手のひら）」ツール（作者FB 2026-12-11） =====
     // ここはロジック（倍率・状態の一致・塗りが変わらない）。最初の画面に入るか・実際に枠が動くかは trace-firstview-probe と trace-wheel-cdp.cjs。
     var ac30 = TraceApp.activeColorId();
     TraceApp.reset(40, 30); TraceApp.setTool('pen'); TraceApp.zoomReset100();
@@ -504,7 +504,7 @@ function runSmoke() {
     checks.s30_focus_esc_twice = TraceApp.focusMode() === false && TraceApp.getTool() === 'pen';
     TraceApp.reset(12, 4); TraceApp.setTool('pen'); TraceApp.zoomReset100(); TraceApp.setActiveColor(ac30);
 
-    // ===== #31/#32 R14 方眼の上の段を詰める・左のツール欄の開閉・上の段の取消／やり直し（伎海FB 2026-12-11） =====
+    // ===== #31/#32 R14 方眼の上の段を詰める・左のツール欄の開閉・上の段の取消／やり直し（作者FB 2026-12-11） =====
     // ここはロジック（構造・開閉の状態と aria・取消／やり直しが効く・状態がそろう）。最初の画面に入るか・方眼の高さ・
     // 画面の大きさで自動に畳む／開き直すは trace-firstview-probe（実時間）と trace-focus-css-probe（本物の CSS）で測る。
     var tr14 = $('top-rows');
